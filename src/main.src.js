@@ -261,7 +261,7 @@ async function applyUpdate(file) {
 }
 
 // ── 자동 업데이트: GitHub 릴리스에서 최신 버전을 받아 전자서명을 확인한 뒤 다음 실행 때 적용 ──
-const UPDATE_URL = process.env.NP_UPDATE_URL || 'https://github.com/ds3crf/naman-pdf/releases/latest/download/latest.json';
+const UPDATE_URL = process.env.NP_UPDATE_URL || 'https://raw.githubusercontent.com/ds3crf/naman-pdf/updates/latest.json';
 const UPDATE_KEY = '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAQcg32rz5b4ZiFPNdAd2p8ChyZERMgr0hkb0Oswp9ocQ=\n-----END PUBLIC KEY-----\n';
 let upd = { state: 'idle', staged: null, checking: null };
 const upSession = () => session.fromPartition('naman-updater', { cache: false });
@@ -271,7 +271,7 @@ function checkUpdate(manual) {
   upd.checking = (async () => {
     try {
       const m = await (await fetchT(UPDATE_URL + '?t=' + Date.now(), 15000)).json();
-      if (m.name !== 'naman-pdf' || !/^\d+\.\d+\.\d+$/.test(m.version) || !/^[0-9a-f]{64}$/.test(m.sha256) || !m.sig || !(/^https:\/\/github\.com\/ds3crf\/naman-pdf\/releases\/download\//.test(m.url) || process.env.NP_UPDATE_URL && m.url.startsWith('http://127.0.0.1'))) throw new Error('업데이트 정보가 올바르지 않습니다.');
+      if (m.name !== 'naman-pdf' || !/^\d+\.\d+\.\d+$/.test(m.version) || !/^[0-9a-f]{64}$/.test(m.sha256) || !m.sig || !(/^https:\/\/(raw\.githubusercontent\.com\/ds3crf\/naman-pdf\/updates\/|github\.com\/ds3crf\/naman-pdf\/releases\/download\/)/.test(m.url) || process.env.NP_UPDATE_URL && m.url.startsWith('http://127.0.0.1'))) throw new Error('업데이트 정보가 올바르지 않습니다.');
       if (vcmp(m.version, VERSION) <= 0) return { latest: true, version: VERSION };
       if (upd.staged === m.version) return { staged: m.version };
       const ok = crypto.verify(null, Buffer.from(`naman-pdf\n${m.version}\n${m.sha256}`), UPDATE_KEY, Buffer.from(m.sig, 'base64'));

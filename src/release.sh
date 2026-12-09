@@ -6,5 +6,5 @@ rm -rf out/release && mkdir -p out/release; F=naman-pdf-$V.npupdate; cp "out/나
 node -e "
 const c=require('crypto'),fs=require('fs');const [v,f,n,base]=process.argv.slice(1);const b=fs.readFileSync('out/release/'+f);const h=c.createHash('sha256').update(b).digest('hex');
 const sig=c.sign(null,Buffer.from('naman-pdf\n'+v+'\n'+h),fs.readFileSync('keys/update_private.pem')).toString('base64');
-fs.writeFileSync('out/release/latest.json',JSON.stringify({name:'naman-pdf',version:v,sha256:h,size:b.length,url:(base||'https://github.com/ds3crf/naman-pdf/releases/download/v'+v+'/')+f,sig,notes:n},null,1));" "$V" "$F" "$N" "${BASE:-}"
+fs.writeFileSync('out/release/latest.json',JSON.stringify({name:'naman-pdf',version:v,sha256:h,size:b.length,url:(base||'https://raw.githubusercontent.com/ds3crf/naman-pdf/updates/')+f,sig,notes:n},null,1));" "$V" "$F" "$N" "${BASE:-}"
 ls -la out/release
