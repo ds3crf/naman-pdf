@@ -224,7 +224,8 @@ export function createEngine(m, loadFont) {
     render: ({ id, page, scale, clip }) => rgba(draw(D(id), page, scale, clip, true, true)),
     image({ id, page, dpi = 150, format = 'png', extras = true }) { const p = draw(D(id), page, dpi / 72, null, extras); p.setResolution(dpi, dpi); const r = new Uint8Array(format === 'jpg' ? p.asJPEG(88) : p.asPNG()); p.destroy(); return r; },
     lines: ({ id, page }) => lines(D(id).doc.loadPage(page)),
-    text({ id, page }) { let b = -1, t = ''; for (const l of lines(D(id).doc.loadPage(page))) { if (b >= 0 && l.block !== b) t += '\n'; b = l.block; t += l.text.trimEnd() + '\n'; } return t; },
+    // 글자를 위→아래 읽는 순서로 (고친 글은 문서 끝에 덧붙여지므로 위치로 다시 정렬)
+    text({ id, page }) { let b = -1, t = ''; const L = lines(D(id).doc.loadPage(page)), top = {}; for (const l of L) top[l.block] = Math.min(top[l.block] ?? 1e9, l.bbox[1]); L.sort((x, y) => x.block === y.block ? 0 : (Math.abs(top[x.block] - top[y.block]) < 3 ? x.bbox[0] - y.bbox[0] : top[x.block] - top[y.block])); for (const l of L) { if (b >= 0 && l.block !== b) t += '\n'; b = l.block; t += l.text.trimEnd() + '\n'; } return t; },
     select({ id, page, a, b, mode }) {
       const st = D(id).doc.loadPage(page).toStructuredText('');
       if (mode) { const q = st.snap(a, b, mode); a = [q[0] + .1, (q[1] + q[5]) / 2]; b = [q[6] - .1, (q[3] + q[7]) / 2]; }

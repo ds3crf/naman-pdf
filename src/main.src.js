@@ -6,6 +6,7 @@ app.setAppUserModelId('kr.naman.pdf');
 if (process.env.NP_DATA) app.setPath('userData', process.env.NP_DATA);
 const CORE = global.NP_CORE || { version: app.getVersion() }, VERSION = CORE.version;
 const LOCAL = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), INSTALL_DIR = path.join(LOCAL, 'Programs', 'NamanPDF'), VERS_DIR = path.join(LOCAL, 'NamanPDF', 'versions');
+const REC = () => path.join(app.getPath('userData'), 'recover');
 const LOGF = () => path.join(app.getPath('userData'), 'log.txt');
 function log(...a) { try { const f = LOGF(); fs.mkdirSync(path.dirname(f), { recursive: true }); if (fs.existsSync(f) && fs.statSync(f).size > 1e6) fs.renameSync(f, f + '.old'); fs.appendFileSync(f, `[${new Date().toLocaleString('ko-KR')}] v${VERSION} ${a.join(' ')}\n`); } catch {} }
 process.on('uncaughtException', e => log('main', e?.stack || e)); process.on('unhandledRejection', e => log('main-promise', e?.stack || e));
@@ -46,7 +47,7 @@ const COM = {
 const kindOf = p => /\.(docx?|rtf|odt)$/i.test(p) ? 'word' : /\.(xlsx?|xlsm|csv)$/i.test(p) ? 'excel' : /\.(pptx?)$/i.test(p) ? 'ppt' : /\.(hwpx?)$/i.test(p) ? 'hwp' : null;
 const tmp = ext => path.join(os.tmpdir(), `naman-${crypto.randomBytes(6).toString('hex')}${ext}`);
 const api = {
-  boot: () => ({ cfg, fonts: Object.entries(FONTS).map(([k, v]) => [k, v[0]]), win: WIN, version: VERSION, autoUpdate: cfg.autoUpdate !== false, installed: isInstalled(), canInstall: WIN && !isInstalled() && !process.env.NP_DATA }),
+  boot: () => ({ cfg, fonts: Object.entries(FONTS).map(([k, v]) => [k, v[0]]), win: WIN, hidden: HIDDEN, version: VERSION, autoUpdate: cfg.autoUpdate !== false, installed: isInstalled(), canInstall: WIN && !isInstalled() && !process.env.NP_DATA }),
   ready: () => { ready = true; send(); if (CORE.trial) try { fs.unlinkSync(CORE.trial); } catch {} },
   set: (k, v) => { cfg[k] = v; saveCfg(); },
   pick: async o => { const r = await dialog.showOpenDialog(win, { defaultPath: cfg.lastDir, properties: ['openFile', ...(o.multi ? ['multiSelections'] : [])], filters: o.filters }); if (!r.canceled && r.filePaths[0]) { cfg.lastDir = path.dirname(r.filePaths[0]); saveCfg(); } return r.canceled ? [] : r.filePaths; },
@@ -63,6 +64,10 @@ const api = {
   quit: () => { quitting = true; radial?.destroy(); tray?.destroy(); app.quit(); },
   showWin: () => showWin(),
   log: m => log('ui', String(m).slice(0, 4000)),
+  recoverPut: async (id, meta, bytes) => { if (!/^[a-z0-9]+$/.test(id)) return; const d = REC(); await fs.promises.mkdir(d, { recursive: true }); await atomic(path.join(d, id + '.pdf'), bytes); await fs.promises.writeFile(path.join(d, id + '.json'), JSON.stringify({ ...meta, time: Date.now() })); },
+  recoverDel: async id => { if (!/^[a-z0-9]+$/.test(id)) return; for (const x of ['.pdf', '.json']) fs.promises.unlink(path.join(REC(), id + x)).catch(() => {}); },
+  recoverList: async () => { try { const d = REC(), L = []; for (const f of await fs.promises.readdir(d)) if (f.endsWith('.json')) { const id = f.slice(0, -5); if (!fs.existsSync(path.join(d, id + '.pdf'))) continue; try { L.push({ id, ...JSON.parse(await fs.promises.readFile(path.join(d, f), 'utf8')) }); } catch {} } return L; } catch { return []; } },
+  recoverGet: id => /^[a-z0-9]+$/.test(id) ? fs.promises.readFile(path.join(REC(), id + '.pdf')) : null,
   openLog: () => { const f = LOGF(); if (!fs.existsSync(f)) fs.writeFileSync(f, ''); shell.showItemInFolder(f); },
   install: () => install(),
   applyUpdate: f => applyUpdate(f),
@@ -153,7 +158,17 @@ function trayMenu() {
   const b = bgCfg(), set = k => i => api.bgSet({ [k]: i.checked });
   return Menu.buildFromTemplate([{ label: '나만의 PDF 열기', click: showWin }, { type: 'separator' }, { label: '끌다가 Q 변환 메뉴 사용', type: 'checkbox', checked: b.qmenu, click: set('qmenu') }, { label: 'Windows를 켤 때 자동 실행', type: 'checkbox', checked: b.auto, click: set('auto') }, { label: '창을 닫아도 알림 영역에서 실행', type: 'checkbox', checked: b.bg, click: set('bg') }, { type: 'separator' }, { label: '종료', click: () => { showWin(); win.webContents.send('closing'); } }]);
 }
+// 업데이트로 아이콘이 바뀌면 바로가기·PDF 연결 아이콘도 새 그림으로 바꾼다
+async function refreshIcon() {
+  if (!isInstalled()) return; const src = path.join(__dirname, 'icon.ico'), dst = path.join(LOCAL, 'NamanPDF', 'icon.ico');
+  try { const a = await fs.promises.readFile(src); let b = null; try { b = await fs.promises.readFile(dst); } catch {} if (b && a.equals(b)) return; await fs.promises.mkdir(path.dirname(dst), { recursive: true }); await fs.promises.writeFile(dst, a);
+    for (const l of LNK()) if (fs.existsSync(l)) try { shell.writeShortcutLink(l, 'update', { icon: dst, iconIndex: 0 }); } catch {}
+    await regAdd('HKCU\\Software\\Classes\\NamanPDF.Document\\DefaultIcon', null, `"${dst}",0`); await regAdd('HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\NamanPDF', 'DisplayIcon', `"${dst}",0`);
+    try { require('koffi').load('shell32.dll').func('void __stdcall SHChangeNotify(long id, uint32_t flags, void *a, void *b)')(0x08000000, 0, null, null); } catch {}
+  } catch (e) { log('icon', e.message); }
+}
 function startBg() {
+  if (WIN) refreshIcon();
   if (WIN) try { tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'icon.png')).resize({ width: 16, height: 16 })); tray.setToolTip('나만의 PDF'); tray.on('click', showWin); } catch { tray = null; }
   if (cfg.qmenu == null && WIN) { cfg.qmenu = cfg.auto = cfg.bg = true; saveCfg(); }
   applyBg();

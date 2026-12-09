@@ -1,5 +1,5 @@
 'use strict';
-const S = [['pdf', 'PDF', 'topdf'], ['img', '그림', 'jpg'], ['word', '워드', 'word'], ['excel', '엑셀', 'excel'], ['ppt', 'PPT', 'ppt'], ['txt', '텍스트', 'txt'], ['edit', '편집', 'edit'], ['size', '용량', 'compress']];
+const S = [['pdf', 'PDF', 'topdf'], ['img', '그림', 'jpg'], ['word', '워드', 'word'], ['excel', '엑셀', 'excel'], ['merge', '합치기', 'merge'], ['txt', '텍스트', 'txt'], ['edit', '편집', 'edit'], ['size', '용량', 'compress']];
 const C = 190, R = 182, r = 64, n = S.length, ring = document.getElementById('ring'), labs = document.getElementById('labs');
 const pt = (a, d) => [C + Math.sin(a) * d, C - Math.cos(a) * d];
 let html = '';

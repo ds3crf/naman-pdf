@@ -44,9 +44,10 @@ const selStr = () => T.pages.size > 1 ? [...T.pages].sort((a, b) => a - b).map(i
 const targets = () => T.pages.size ? [...T.pages].sort((a, b) => a - b) : [T.cur];
 // ── 문서 열기/저장 ──
 async function askPw(name, f) { let note = `'${name}'은(는) 암호가 걸려 있습니다.`; for (;;) { const v = await form('암호 입력', [{ name: 'pw', label: '암호', type: 'password' }], '열기', note); if (!v) return null; const r = await f(v.pw); if (!r.needsPassword) return [r, v.pw]; note = '암호가 맞지 않습니다. 다시 입력해 주세요.'; } }
+let ridN = 0; const newRid = () => `${Date.now().toString(36)}${(ridN++).toString(36)}`;
 async function openBytes(bytes, name, path) {
   let info = await E('open', { bytes }); if (info.needsPassword) { busy(); const r = await askPw(name, pw => E('open', { bytes, password: pw })); if (!r) return; info = r[0]; }
-  const t = { id: info.id, name, path, info, ver: 0, zoom: 0, cur: 0, pages: new Set(), dirtyNew: !path }; tabs.push(t); activate(t); fit('w'); return t;
+  const t = { rid: newRid(), id: info.id, name, path, info, ver: 0, zoom: 0, cur: 0, pages: new Set(), dirtyNew: !path }; tabs.push(t); activate(t); fit('w'); return t;
 }
 async function openPath(p) {
   const had = tabs.find(t => t.path && t.path.toLowerCase() === p.toLowerCase()); if (had) return activate(had);
@@ -59,14 +60,24 @@ async function openDlg() { for (const p of await H('pick', { multi: true, filter
 const isDirty = t => t.info.dirty || t.dirtyNew;
 async function save(as) {
   let p = T.path; if (as || !p) { p = await H('pickSave', { name: as && T.path ? T.path : stem(T.name) + '.pdf', filters: PDFF }); if (!p) return false; }
-  return !!await run('저장 중…', async () => { await H('write', p, await E('save', { id: T.id })); T.path = p; T.name = base(p); T.dirtyNew = false; T.info = await E('saved', { id: T.id }); recent(p); drawTabs(); toast('저장했습니다: ' + T.name, p); return true; });
+  return !!await run('저장 중…', async () => { await H('write', p, await E('save', { id: T.id })); T.path = p; T.name = base(p); T.dirtyNew = false; T.info = await E('saved', { id: T.id }); H('recoverDel', T.rid); T.snap = T.ver; recent(p); drawTabs(); toast('저장했습니다: ' + T.name, p); return true; });
 }
 async function out(name, filter, f, label = '만드는 중…') { const p = await H('pickSave', { name: (T?.path ? T.path.replace(/[^\\/]*$/, '') : '') + name, filters: filter }); if (!p) return; if (tabs.some(t => t.path === p)) return alertBox('다른 이름을 써 주세요', '지금 열려 있는 파일 위에는 저장할 수 없습니다.'); return run(label, async () => { const b = await f(); if (!b) return; await H('write', p, b); toast('저장했습니다: ' + base(p), p); return p; }); }
 async function closeTab(t) {
   if (isDirty(t)) { activate(t); const v = await choice('저장할까요?', `'${t.name}'에 저장하지 않은 내용이 있습니다.`, [['c', '취소'], ['n', '저장 안 함'], ['y', '저장']]); if (!v || v === 'c') return false; if (v === 'y' && !await save()) return false; }
-  const i = tabs.indexOf(t); tabs.splice(i, 1); if (T === t) activate(tabs[Math.min(i, tabs.length - 1)] || null); else drawTabs(); await E('close', { id: t.id }); return true;
+  H('recoverDel', t.rid); const i = tabs.indexOf(t); tabs.splice(i, 1); if (T === t) activate(tabs[Math.min(i, tabs.length - 1)] || null); else drawTabs(); await E('close', { id: t.id }); return true;
 }
-let closing = false; host.on('closing', async () => { if (closing || $('#dlg').open) return; closing = true; for (const t of [...tabs]) if (!await closeTab(t)) { closing = false; return; } H('quit'); });
+// 저장하지 않은 문서는 1분마다 몰래 복구용으로 보관한다 (정상으로 저장·닫으면 지움)
+setInterval(async () => { for (const t of tabs) if (isDirty(t) && t.snap !== t.ver) { const v = t.ver; try { await H('recoverPut', t.rid, { name: t.name, path: t.path || '' }, await E('save', { id: t.id })); t.snap = v; } catch {} } }, 60000);
+async function recoverAsk() {
+  const L = await H('recoverList'); if (!L.length) return;
+  const v = await choice('저장하지 않은 문서 복구', `지난번에 저장하지 않고 꺼진 문서가 ${L.length}개 있습니다.\n\n${L.map(x => `· ${x.name} (${new Date(x.time).toLocaleString('ko-KR')})`).join('\n')}`, [['no', '버리기'], ['later', '나중에'], ['yes', '복구']]);
+  if (v === 'no') { if (await choice('정말 버릴까요?', '버리면 되살릴 수 없습니다.', [['', '취소'], ['y', '버리기']]) === 'y') for (const x of L) H('recoverDel', x.id); return; }
+  if (v !== 'yes') return;
+  for (const x of L) await run('복구하는 중…', async () => { const t = await openBytes(await H('recoverGet', x.id), x.name, x.path || undefined); if (!t) return; H('recoverDel', x.id); t.dirtyNew = true; t.rid = x.id; drawTabs(); toast('복구했습니다. 확인한 뒤 저장해 주세요.'); });
+}
+async function restoreSession() { for (const x of cfg.session || []) { try { if (await openBytes(await H('read', x.p), base(x.p), x.p)) goto(Math.min(x.c || 0, N() - 1)); } catch {} } }
+let closing = false; host.on('closing', async () => { if (closing || $('#dlg').open) return; closing = true; cfg.session = tabs.filter(t => t.path).map(t => ({ p: t.path, c: t.cur })); H('set', 'session', cfg.restore === false ? [] : cfg.session); for (const t of [...tabs]) if (!await closeTab(t)) { closing = false; return; } H('quit'); });
 host.on('open-files', async l => { for (const p of l) await openPath(p); });
 function activate(t) {
   if (T) { T.sx = $('#view').scrollLeft; T.sy = $('#view').scrollTop; } T = t; pick = tsel = finds = null; hidePop(); $('#findbar').hidden = true; document.body.classList.toggle('empty', !t); document.body.classList.remove('organize'); drawTabs(); drawRibbon(); if (!t) return home();
@@ -257,11 +268,12 @@ const NOTEXT = '글자가 없는 문서입니다. 스캔 문서라면 나만의 
 let jobChain = Promise.resolve();
 host.on('job', j => { jobChain = jobChain.then(() => runJob(j)).catch(() => {}); });
 async function imgTo(p, max, q) { const b = await createImageBitmap(new Blob([await H('read', p)])).catch(() => { throw new Error('사진을 읽지 못했습니다.'); }); const k = max ? Math.min(1, max / Math.max(b.width, b.height)) : 1, c = el('canvas', { width: Math.round(b.width * k), height: Math.round(b.height * k) }), x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(b, 0, 0, c.width, c.height); b.close(); return new Uint8Array(await (await new Promise(r => c.toBlob(r, 'image/jpeg', q))).arrayBuffer()); }
-const SAME = { word: ['doc', 'docx', 'rtf', 'odt'], excel: ['xls', 'xlsx', 'xlsm', 'csv'], ppt: ['ppt', 'pptx'], txt: ['txt'] }, NAME = { pdf: 'PDF', img: '그림', word: '워드', excel: '엑셀', ppt: 'PPT', txt: '텍스트', size: '용량 줄이기', edit: '편집' };
+const SAME = { word: ['doc', 'docx', 'rtf', 'odt'], excel: ['xls', 'xlsx', 'xlsm', 'csv'], ppt: ['ppt', 'pptx'], txt: ['txt'] }, NAME = { merge: '합친 PDF', pdf: 'PDF', img: '그림', word: '워드', excel: '엑셀', ppt: 'PPT', txt: '텍스트', size: '용량 줄이기', edit: '편집' };
 async function convertOne(action, g) {
   const p = g[0], x = ext(p), dir = dirOf(p), name = stem(p), save = (n, b) => H('writeIn', dir, n, b), known = ['pdf', 'txt', 'hwp', 'hwpx', ...IMGX, ...OFFX];
   if (!known.includes(x)) throw new Error('바꿀 수 없는 형식입니다.');
   if (action === 'edit') { for (const q of g) await openPath(q); return; }
+  if (action === 'merge') { const items = []; for (const q of g) { if (!known.includes(ext(q))) throw new Error(`${base(q)}: 합칠 수 없는 형식입니다.`); items.push({ ...await pdfBytes(q), name: base(q), fit: 'a4' }); } return save(`${name}${g.length > 1 ? ` 외 ${g.length - 1}개` : ''} 합침.pdf`, await E('merge', { items })); }
   if (SAME[action]?.includes(x)) throw new Error(`이미 ${NAME[action]} 파일입니다.`);
   if (IMGX.includes(x) && g.length === 1) { if (action === 'img') { if (x === 'jpg' || x === 'jpeg') throw new Error('이미 JPG 사진입니다.'); return save(`${name}.jpg`, await imgTo(p, 0, .92)); } if (action === 'size') return save(`${name}_작게.jpg`, await imgTo(p, 2000, .8)); }
   if (action === 'size' && x !== 'pdf') throw new Error('용량 줄이기는 PDF와 사진만 됩니다.');
@@ -283,13 +295,32 @@ async function convertOne(action, g) {
   } finally { E('close', { id: o.id }); }
 }
 async function runJob({ action, paths }) {
-  const groups = action === 'pdf' && paths.length > 1 && paths.every(p => IMGX.includes(ext(p))) ? [paths] : paths.map(p => [p]), ok = [], bad = []; let last;
+  const groups = action === 'merge' || action === 'pdf' && paths.length > 1 && paths.every(p => IMGX.includes(ext(p))) ? [paths] : paths.map(p => [p]), ok = [], bad = []; let last;
   for (const [n, g] of groups.entries()) { H('progress', groups.length > 1 ? n / groups.length : 2); try { last = await convertOne(action, g) || last; ok.push(base(g[0])); } catch (e) { bad.push(`${base(g[0])}: ${e.message}`); } }
   H('progress', -1); if (action === 'edit') { if (bad.length) toast(bad.join('\n')); return; }
   const title = !bad.length ? `${NAME[action]}(으)로 바꿨습니다` : ok.length ? '일부 파일을 바꾸지 못했습니다' : '바꾸지 못했습니다';
   H('notify', title, [ok.length ? `${ok.join(', ')}${last ? ' — 원본 옆에 저장' : ''}` : '', ...bad].filter(Boolean).join('\n').slice(0, 240), last); if (document.visibilityState === 'visible') toast(title + (bad.length ? '\n' + bad.join('\n') : ''), last);
 }
 async function bgSettings() { const b = await H('bgGet'); if (!b.win) return alertBox('윈도우 전용 기능', '끌다가 Q 변환 메뉴는 윈도우에서만 됩니다.'); const v = await form('끌다가 Q 변환 메뉴', [{ name: 'qmenu', label: '탐색기에서 파일을 끄는 중 Q를 누르면 변환 메뉴 열기', type: 'check', value: b.qmenu }, { name: 'auto', label: 'Windows를 켤 때 자동 실행 (창 없이 알림 영역에서)', type: 'check', value: b.auto }, { name: 'bg', label: '창을 닫아도 알림 영역에서 계속 실행', type: 'check', value: b.bg }], '저장', '탐색기·바탕화면에서 파일을 마우스로 끌다가 Q를 누르면 커서 자리에 동그란 메뉴가 뜹니다. 원하는 칸에 놓으면 원본 옆에 바뀐 파일이 생깁니다. 가운데에 놓으면 취소입니다.\n\n변환 메뉴는 나만의 PDF가 실행 중일 때만 뜹니다.'); if (v) { await H('bgSet', v); toast('저장했습니다.'); } }
+// ── 여러 파일 한꺼번에 처리 ──
+async function batch() {
+  const f = fileList([]), v = await form('여러 파일 한꺼번에 처리', [{ type: 'node', node: f.node }, { name: 'act', label: '할 일', type: 'select', options: [['pdf', 'PDF로 변환 (파일마다)'], ['merge', 'PDF 하나로 합치기'], ['size', '용량 줄이기 (PDF·사진)'], ['img', '그림(JPG)으로'], ['word', '워드로'], ['excel', '엑셀로'], ['txt', '텍스트로'], ['water', '워터마크 글자 넣기']] }, { name: 'wm', label: '워터마크 문구', value: '대외비', ph: '워터마크를 고른 경우만' }], '시작', '결과는 원본 파일 옆에 저장되고, 원본은 그대로 둡니다.', v => !f.L.length ? '파일을 추가해 주세요.' : v.act === 'water' && !v.wm.trim() ? '워터마크 문구를 넣어 주세요.' : '');
+  if (!v) return; const ok = [], bad = []; let last; stopFlag = false;
+  try {
+    if (v.act === 'merge') { busy('합치는 중…'); last = await convertOne('merge', f.L); ok.push(...f.L.map(base)); }
+    else for (const [i, p] of f.L.entries()) {
+      if (stopFlag) break; busy(`${base(p)} 처리 중 (${i + 1}/${f.L.length})`, i, f.L.length, true);
+      try { last = (v.act === 'water' ? await waterOne(p, v.wm.trim()) : await convertOne(v.act, [p])) || last; ok.push(base(p)); } catch (e) { bad.push(`${base(p)}: ${e.message}`); }
+    }
+  } catch (e) { bad.push(e.message); } finally { busy(); }
+  await alertBox(bad.length ? (ok.length ? '일부는 처리하지 못했습니다' : '처리하지 못했습니다') : `${ok.length}개 파일을 처리했습니다`, [stopFlag ? '중간에 멈췄습니다.' : '', ok.length ? `완료 ${ok.length}개 — 원본 옆에 저장했습니다.` : '', ...bad].filter(Boolean).join('\n').slice(0, 1200));
+  if (last) H('show', last);
+}
+async function waterOne(p, text) {
+  const x = ext(p), b = x === 'pdf' ? await H('read', p) : await (async () => { const r = await pdfBytes(p); return r.image ? E('merge', { items: [{ ...r, name: base(p), fit: 'a4' }] }) : r.bytes; })();
+  const o = await E('open', { bytes: b }); if (o.needsPassword) throw new Error('암호가 걸린 PDF입니다.');
+  try { if (!o.perm.edit) throw new Error('편집이 제한된 PDF입니다.'); await E('stampText', { id: o.id, pages: o.pages.map((_, i) => i), text, pos: 'center', size: 80, color: [.85, .17, .11], opacity: .18, angle: 45, fontKey: 'nanumb' }); return H('writeIn', dirOf(p), `${stem(p)}_워터마크.pdf`, await E('save', { id: o.id })); } finally { E('close', { id: o.id }); }
+}
 // ── 파일 합치기·변환 ──
 async function pdfBytes(p) { const x = ext(p); if (x === 'hwp' || x === 'hwpx') { const b = await H('read', p); try { return { bytes: await hwpToPdf(b) }; } catch (e) { if (cfg.win) try { return { bytes: await H('toPdf', p) }; } catch {} throw e; } } if (OFFX.includes(x)) return { bytes: await H('toPdf', p) }; if (x === 'txt') { const b = await H('read', p); let t; try { t = new TextDecoder('utf-8', { fatal: true }).decode(b); } catch { t = new TextDecoder('euc-kr').decode(b); } return { bytes: await E('fromText', { text: t }) }; } let b = await H('read', p); if (x === 'pdf') return { bytes: b }; return { bytes: b, image: true }; }
 function fileList(init) { const L = [...init], box = el('div', { className: 'flist' }), draw = () => box.replaceChildren(...L.map((p, i) => el('div', {}, el('span', { textContent: `${i + 1}. ${base(p)}`, title: p }), el('button', { type: 'button', textContent: '▲', ariaLabel: '위로', disabled: !i, onclick: () => { [L[i - 1], L[i]] = [L[i], L[i - 1]]; draw(); } }), el('button', { type: 'button', textContent: '▼', ariaLabel: '아래로', disabled: i === L.length - 1, onclick: () => { [L[i + 1], L[i]] = [L[i], L[i + 1]]; draw(); } }), el('button', { type: 'button', textContent: '×', ariaLabel: '빼기', onclick: () => { L.splice(i, 1); draw(); } })))); draw(); return { L, node: el('div', {}, box, el('button', { type: 'button', className: 'sec', textContent: '파일 추가', onclick: async () => { L.push(...await H('pick', { multi: true, filters: [{ name: '합칠 수 있는 파일', extensions: ['pdf', ...IMGX, ...OFFX, 'txt'] }] })); draw(); } })) }; }
@@ -339,12 +370,51 @@ async function printDoc(pre) {
   await run('인쇄 준비 중…', async () => { const P = range(v.range), kinds = []; await H('printBegin'); if (!await loop(P, '인쇄 준비', async (p, i) => { let d = await E('svg', { id: T.id, page: p }), k = 'svg'; if (d.length > 60e6) { d = await E('image', { id: T.id, page: p, dpi: Math.min(300, 9000 / Math.max(...T.info.pages[p]) * 72) }); k = 'png'; } kinds.push(k); return H('printPage', i, d, k); })) return; busy('프린터로 보내는 중…'); await H('printEnd', { ...v, fit: !!v.fit, pages: P.map(i => T.info.pages[i]), kinds }); toast('프린터로 보냈습니다.'); });
 }
 async function compare() {
+  const how = await choice('문서 비교', '지금 문서와 비교할 다른 PDF를 고릅니다.\n\n글자 비교: 추가·삭제된 문장을 목록으로 보여 줍니다 (공문·계약서).\n모양 비교: 그림·도면처럼 눈에 보이는 차이를 표시합니다.', [['', '취소'], ['look', '모양 비교'], ['text', '글자 비교']]); if (!how) return; if (how === 'text') return textCompare();
   const [p] = await H('pick', { filters: PDFF }); if (!p) return; const t = T; await run('비교하는 중…', async () => {
     const b = await H('read', p); let o = await E('open', { bytes: b }); if (o.needsPassword) { busy(); const r = await askPw(base(p), pw => E('open', { bytes: b, password: pw })); if (!r) return; o = r[0]; } const M = Math.max(N(), o.pages.length), R = await loop([...Array(M).keys()], '비교', i => E('compare', { a: t.id, b: o.id, page: i })); if (!R) return E('close', { id: o.id }); busy();
     const diff = R.map((r, i) => r.boxes.length || r.only || r.sizeDiff ? i : -1).filter(i => i >= 0), d = $('#dlg'); if (!diff.length) { await E('close', { id: o.id }); return alertBox('비교 결과', '두 문서가 같습니다. 눈에 보이는 차이가 없습니다.'); }
     const A = el('div'), B = el('div'), s = el('select', { ariaLabel: '쪽' }, ...diff.map(i => new Option(`${i + 1}쪽 · ${R[i].only ? '한쪽에만 있음' : R[i].boxes.length ? R[i].boxes.length + '곳 다름' : '용지 크기 다름'}`, i))); const one = async (h, id, pages, i) => { if (i >= pages.length) return h.replaceChildren('이 문서에는 없는 쪽입니다.'); const [w, g] = pages[i], u = URL.createObjectURL(new Blob([await E('image', { id, page: i, dpi: Math.min(150, 2600 / Math.max(w, g) * 72) })])), m = el('div', { className: 'im' }, el('img', { src: u, onload: () => URL.revokeObjectURL(u), alt: '' })); for (const r of R[i].boxes) m.append(el('i', { style: `left:${r[0] / w * 100}%;top:${r[1] / g * 100}%;width:${(r[2] - r[0]) / w * 100}%;height:${(r[3] - r[1]) / g * 100}%` })); h.replaceChildren(m); };
     const show = async () => { await one(A, t.id, t.info.pages, +s.value); await one(B, o.id, o.pages, +s.value); }; s.onchange = show; const go = k => { s.selectedIndex = Math.max(0, Math.min(diff.length - 1, s.selectedIndex + k)); show(); }; A.onscroll = () => { B.scrollTop = A.scrollTop; B.scrollLeft = A.scrollLeft; };
     d.replaceChildren(el('div', { className: 'cmp' }, el('div', { className: 'bar' }, el('b', { textContent: `${t.name}  ↔  ${base(p)} — 다른 쪽 ${diff.length}개` }), el('button', { className: 'sec', textContent: '이전', onclick: () => go(-1) }), s, el('button', { className: 'sec', textContent: '다음', onclick: () => go(1) }), el('button', { className: 'pri', textContent: '닫기', onclick: () => fin() })), el('div', { className: 'two' }, A, B))); const fin = () => { d.oncancel = null; d.close(); E('close', { id: o.id }); }; d.oncancel = e => { e.preventDefault(); fin(); }; d.showModal(); show();
+  });
+}
+// 줄 단위로 차이를 찾고(Myers), 바뀐 줄 안에서는 낱말 단위로 표시한다
+function myers(a, b, cap = 3000) {
+  const N = a.length, M = b.length, max = N + M, off = max + 1, V = new Int32Array(2 * max + 3), trace = [];
+  for (let d = 0; d <= max; d++) {
+    if (d > cap) return null; trace.push(V.slice(off - d - 1, off + d + 2));
+    for (let k = -d; k <= d; k += 2) { let x = k === -d || k !== d && V[off + k - 1] < V[off + k + 1] ? V[off + k + 1] : V[off + k - 1] + 1, y = x - k; while (x < N && y < M && a[x] === b[y]) { x++; y++; } V[off + k] = x; if (x >= N && y >= M) {
+      const ops = []; let X = N, Y = M;
+      for (let D = d; D > 0; D--) { const v = trace[D], g = q => v[q + D + 1], K = X - Y, pk = K === -D || K !== D && g(K - 1) < g(K + 1) ? K + 1 : K - 1, px = g(pk), py = px - pk; while (X > px && Y > py) ops.push(['=', --X, --Y]); if (D > 0) ops.push(X === px ? ['+', X, --Y] : ['-', --X, Y]); X = px; Y = py; }
+      while (X > 0 && Y > 0) ops.push(['=', --X, --Y]); return ops.reverse(); } }
+  }
+  return null;
+}
+async function docLines(id, n, label) { const L = []; for (let i = 0; i < n; i++) { busy(`${label} 글자 읽는 중 ${i + 1}/${n}쪽`, i, n); for (const l of (await E('text', { id, page: i })).split('\n')) { const t = l.replace(/\s+/g, ' ').trim(); if (t) L.push({ t, p: i }); } } return L; }
+function wordMark(a, b) { const A = a.split(/(\s+)/), B = b.split(/(\s+)/); let i = 0, j = 0; while (i < A.length && i < B.length && A[i] === B[i]) i++; while (j < A.length - i && j < B.length - i && A[A.length - 1 - j] === B[B.length - 1 - j]) j++; const mid = (X, cls) => [X.slice(0, i).join(''), el('mark', { className: cls, textContent: X.slice(i, X.length - j).join('') }), X.slice(X.length - j).join('')]; return [mid(A, 'del'), mid(B, 'add')]; }
+async function textCompare() {
+  const [p] = await H('pick', { filters: PDFF }); if (!p) return; const t = T;
+  await run('글자 비교 준비 중…', async () => {
+    const b = await H('read', p); let o = await E('open', { bytes: b }); if (o.needsPassword) { busy(); const r = await askPw(base(p), pw => E('open', { bytes: b, password: pw })); if (!r) return; o = r[0]; }
+    try {
+      const A = await docLines(t.id, N(), '지금 문서'), B = await docLines(o.id, o.pages.length, '비교 문서'); busy('차이 찾는 중…');
+      if (!A.length || !B.length) return alertBox('글자 비교를 할 수 없습니다', '한쪽 문서에 글자가 없습니다. 스캔 문서라면 글자 인식(OCR)을 먼저 하거나 모양 비교를 쓰세요.');
+      await tick(); const ops = myers(A.map(x => x.t), B.map(x => x.t)); if (!ops) return alertBox('차이가 너무 많습니다', '두 문서가 거의 다른 문서입니다. 모양 비교를 써 보세요.');
+      // 연속된 삭제·추가를 한 묶음으로
+      const H2 = []; let cur = null; for (const [k, i, j] of ops) { if (k === '=') { cur = null; continue; } if (!cur) H2.push(cur = { del: [], add: [] }); (k === '-' ? cur.del : cur.add).push(k === '-' ? A[i] : B[j]); }
+      busy(); if (!H2.length) return alertBox('글자 비교 결과', '두 문서의 글자가 같습니다.');
+      const list = el('div', { className: 'tdiff' }), d = $('#dlg');
+      for (const h of H2.slice(0, 500)) {
+        const pg = (h.del[0] || h.add[0]).p, box = el('div', { className: 'hunk' }, el('button', { className: 'pg', textContent: h.del.length ? `${h.del[0].p + 1}쪽` : `(비교 문서 ${h.add[0].p + 1}쪽)`, onclick: () => { if (h.del.length) { d.close(); goto(h.del[0].p); } } }));
+        const n = Math.max(h.del.length, h.add.length);
+        for (let k = 0; k < n; k++) { const x = h.del[k], y = h.add[k]; if (x && y) { const [m1, m2] = wordMark(x.t, y.t); box.append(el('div', { className: 'ln del' }, '− ', ...m1), el('div', { className: 'ln add' }, '+ ', ...m2)); } else if (x) box.append(el('div', { className: 'ln del' }, '− ' + x.t)); else box.append(el('div', { className: 'ln add' }, '+ ' + y.t)); }
+        list.append(box); void pg;
+      }
+      const nd = H2.reduce((a, h) => a + h.del.length, 0), na = H2.reduce((a, h) => a + h.add.length, 0);
+      d.replaceChildren(el('div', { className: 'cmp' }, el('div', { className: 'bar' }, el('b', { textContent: `${t.name} → ${base(p)} : 바뀐 곳 ${H2.length}군데 (빠진 줄 ${nd}, 생긴 줄 ${na})` }), el('button', { className: 'pri', textContent: '닫기', onclick: () => d.close() })), el('p', { textContent: '빨간 줄은 지금 문서에만, 초록 줄은 비교 문서에만 있는 글입니다. 쪽 번호를 누르면 그 쪽으로 갑니다.' }), list));
+      d.oncancel = null; d.showModal();
+    } finally { E('close', { id: o.id }); }
   });
 }
 async function protect() { if (!await allowed('edit')) return; const v = await form('암호 설정', [{ name: 'user', label: '열기 암호', type: 'password', ph: '비우면 누구나 열 수 있음' }, { name: 'owner', label: '권한 암호', type: 'password', ph: '제한을 풀 때 쓰는 암호' }, { name: 'again', label: '두 암호 다시', type: 'password', ph: '열기 암호와 권한 암호를 이어서 입력' }, { name: 'print', label: '인쇄 허용', type: 'check', value: true }, { name: 'copy', label: '글자 복사 허용', type: 'check', value: true }, { name: 'edit', label: '편집 허용', type: 'check', value: false }, { name: 'annotate', label: '주석·양식 입력 허용', type: 'check', value: true }], '암호 걸어 저장', '새 파일로 저장합니다(AES-256). 암호를 잊으면 열 수 없으니 꼭 적어 두세요.', v => !v.user && !v.owner ? '암호를 하나 이상 넣어 주세요.' : v.user && v.user === v.owner ? '열기 암호와 권한 암호는 서로 달라야 합니다.' : v.user + v.owner !== v.again ? '다시 입력한 암호가 다릅니다.' : /^[\x21-\x2b\x2d-\x7e]*$/.test(v.user + v.owner) ? '' : '암호는 영문·숫자·기호만 쓸 수 있습니다(쉼표·공백 제외).'); if (!v) return; const owner = v.owner || [...crypto.getRandomValues(new Uint8Array(12))].map(x => x.toString(16)).join(''); out(stem(T.name) + '_암호.pdf', PDFF, () => E('protect', { id: T.id, user: v.user, owner, allow: v })); }
@@ -376,7 +446,7 @@ async function pageLabel(P = targets()) {
   if (v) await act('labels', { from: v.from - 1, style: v.style, prefix: v.prefix, start: v.start, remove: v.style === 'del' });
 }
 function tabMenu(e, t) {
-  e.preventDefault(); hidePop(); const mk = (k, x, f, dis) => { const b = el('button', { disabled: !!dis, onclick: () => { hideCtx(); f(); } }); b.innerHTML = ICON[k]; b.append(el('span', { textContent: x })); return b; };
+  e.preventDefault(); hidePop(); const mk = (k, x, f, dis) => { const b = el('button', { disabled: !!dis, onclick: () => { hideCtx(); f(); } }); b.innerHTML = icon(k); b.append(el('span', { textContent: x })); return b; };
   const c = $('#ctx'); c.replaceChildren(mk('del', '닫기', () => closeTab(t)), mk('del', '다른 탭 모두 닫기', async () => { for (const x of [...tabs]) if (x !== t && !await closeTab(x)) break; }, tabs.length < 2), el('hr'), mk('open', '파일 위치 열기', () => H('show', t.path), !t.path), mk('copy', '파일 경로 복사', () => { H('copy', t.path); toast('경로를 복사했습니다.'); }, !t.path));
   c.hidden = false; const r = c.getBoundingClientRect(); c.style.left = Math.min(e.clientX, innerWidth - r.width - 8) + 'px'; c.style.top = e.clientY + 'px';
 }
@@ -384,35 +454,52 @@ function tabMenu(e, t) {
 const hideCtx = () => { $('#ctx').hidden = true; };
 function ctxMenu(e, i) {
   e.preventDefault(); if (!T) return; hidePop(); if (!T.pages.has(i)) { T.pages = new Set([i]); lastTh = i; } T.cur = i; status(); const P = targets(), last = P.at(-1), first = P[0];
-  const mk = ([k, t, f, dis]) => { const b = el('button', { disabled: !!dis, onclick: () => { hideCtx(); Promise.resolve(f()).catch(x => alertBox('처리하지 못했습니다', x.message)); } }); b.innerHTML = ICON[k]; b.append(el('span', { textContent: t })); return b; };
+  const mk = ([k, t, f, dis]) => { const b = el('button', { disabled: !!dis, onclick: () => { hideCtx(); Promise.resolve(f()).catch(x => alertBox('처리하지 못했습니다', x.message)); } }); b.innerHTML = icon(k); b.append(el('span', { textContent: t })); return b; };
   const sub = [['blank', '빈 페이지 (뒤에)', () => act('blank', { at: last + 1, size: T.info.pages[last] }, 'assemble')], ['blank', '빈 페이지 (앞에)', () => act('blank', { at: first, size: T.info.pages[first] }, 'assemble')], ['insert', '파일에서 (뒤에)', () => insertFile(last + 1)], ['insert', '파일에서 (앞에)', () => insertFile(first)], ['paste', '붙여넣기 (앞에)', () => pastePages(first), !clip]];
   const L = [['copy', '복사', () => copyPages(P)], ['cut', '잘라내기', () => copyPages(P, true)], ['paste', '붙여넣기', () => pastePages(last + 1), !clip], ['del', '삭제', delPages], 0, 'sub', ['extract', '페이지 내보내기', () => exportPages(P)], ['ocr', 'OCR 페이지', () => ocr(P)], ['resize', '페이지 크기', () => pageSize(P)], ['box', '페이지 박스', () => pageBox(P)], ['tag', '페이지 레이블', () => pageLabel(P)], ['print', '페이지 인쇄', () => printDoc(P)], ['jpg', '페이지를 이미지로 추출', () => toImg(P)], 0, ['rotl', '왼쪽으로 회전', () => act('rotate', { pages: P, by: -90 }, 'assemble')], ['rotr', '오른쪽으로 회전', () => act('rotate', { pages: P, by: 90 }, 'assemble')]];
   const c = $('#ctx'), S = el('div', { className: 'sub', hidden: true }, ...sub.map(mk));
-  c.replaceChildren(...L.map(x => { if (!x) return el('hr'); if (x !== 'sub') return mk(x); const b = el('button', { className: 'has', onclick: () => S.hidden = false }); b.innerHTML = ICON.blank; b.append(el('span', { textContent: '페이지 삽입' })); b.onmouseenter = () => { const r = b.getBoundingClientRect(); S.hidden = false; const w = S.offsetWidth, h = S.offsetHeight; S.style.left = (r.right + w > innerWidth ? r.left - w : r.right) + 'px'; S.style.top = Math.min(r.top - 5, innerHeight - h - 8) + 'px'; }; return b; }), S);
+  c.replaceChildren(...L.map(x => { if (!x) return el('hr'); if (x !== 'sub') return mk(x); const b = el('button', { className: 'has', onclick: () => S.hidden = false }); b.innerHTML = icon('blank'); b.append(el('span', { textContent: '페이지 삽입' })); b.onmouseenter = () => { const r = b.getBoundingClientRect(); S.hidden = false; const w = S.offsetWidth, h = S.offsetHeight; S.style.left = (r.right + w > innerWidth ? r.left - w : r.right) + 'px'; S.style.top = Math.min(r.top - 5, innerHeight - h - 8) + 'px'; }; return b; }), S);
   c.querySelectorAll(':scope > button:not(.has)').forEach(b => b.onmouseenter = () => S.hidden = true);
   c.hidden = false; const r = c.getBoundingClientRect(); c.style.left = Math.min(e.clientX, innerWidth - r.width - 8) + 'px'; c.style.top = Math.max(8, Math.min(e.clientY, innerHeight - r.height - 8)) + 'px';
 }
 $('#thumbs').addEventListener('contextmenu', e => { const d = e.target.closest('.th'); if (d) ctxMenu(e, +d.dataset.i); else e.preventDefault(); });
 $('#view').addEventListener('contextmenu', e => { const d = e.target.closest('.pg'); e.preventDefault(); if (d && tool === 'select' && !tsel) ctxMenu(e, +d.dataset.i); });
-addEventListener('blur', hideCtx); $('#view').addEventListener('scroll', hideCtx);
+addEventListener('blur', hideCtx); addEventListener('click', e => { if (!e.target.closest('#ctx,.more')) hideCtx(); }); $('#view').addEventListener('scroll', hideCtx);
 async function delPages() { const s = new Set(targets()); if (s.size >= N()) return alertBox('삭제할 수 없습니다', '최소 한 쪽은 남아 있어야 합니다.'); if (await act('arrange', { order: all().filter(i => !s.has(i)) }, 'assemble')) { T.pages.clear(); status(); toast(`${s.size}쪽을 삭제했습니다. Ctrl+Z로 되돌릴 수 있습니다.`); } }
 async function meta() { const m = await E('meta', { id: T.id }), v = await form('문서 정보', [['Title', '제목'], ['Author', '작성자'], ['Subject', '주제'], ['Keywords', '키워드']].map(([name, label]) => ({ name, label, value: m[name] })), '저장', `${N()}쪽 · ${T.info.pages[T.cur].map(x => Math.round(x * 25.4 / 72)).join(' × ')}mm · 암호: ${T.info.encryption === 'None' ? '없음' : T.info.encryption}\n만든 프로그램: ${m.Creator || m.Producer || '알 수 없음'}`); if (v) act('setMeta', { values: v }); }
 // ── 메뉴 ──
-const toolB = (k, t) => [k, t, () => setTool(tool === k ? 'select' : k), 'tool'], M = {
-  홈: [['open', '열기', openDlg, 'any'], ['save', '저장', () => save()], ['saveas', '다른 이름', () => save(true)], ['print', '인쇄', printDoc], 0, ['undo', '되돌리기', undo], ['redo', '다시 하기', redo], 0, toolB('select', '선택'), toolB('hand', '이동'), ['find', '찾기', openFind], 0, ['fitw', '너비 맞춤', () => fit('w')], ['fitp', '쪽 맞춤', () => fit('p')], ['two', '두 쪽 보기', () => { two = !two; fit('w'); drawRibbon(); }], ['side', '왼쪽 창', () => { document.body.classList.toggle('noside'); fit('w'); }], ['night', '어둡게', () => document.body.classList.toggle('night')], ['full', '전체 화면', () => H('full')], 0, ['qmenu', 'Q 변환 메뉴', bgSettings, 'any'], ['help', '도움말', help, 'any'], ['def', '기본 앱 설정', async () => { await alertBox('PDF 기본 프로그램 설정', '확인을 누르면 윈도우 설정이 열립니다. 검색창에 .pdf를 입력하고 "나만의 PDF"를 고르세요.'); H('defaults'); }, 'any']],
-  편집: [toolB('select', '선택'), toolB('edit', '글자 수정'), toolB('text', '글 넣기'), ['image', '그림 넣기', async () => { const u = await importImg(false).catch(e => toast(e.message)); if (u) place(u, 220); }], toolB('link', '링크'), ['mark', '책갈피', async () => { const v = await form('책갈피 추가', [{ name: 't', label: '이름', value: `${T.cur + 1}쪽` }], '추가', '', v => v.t.trim() ? '' : '이름을 넣어 주세요.'); if (v) { await act('bookmark', { title: v.t, page: T.cur }); document.body.classList.remove('noside'); showSide('marks'); } }], 0, ['number', '쪽 번호', () => header(true)], ['header', '머리글·바닥글', () => header(false)], ['water', '워터마크', water]],
-  주석: [toolB('select', '선택'), toolB('highlight', '형광펜'), toolB('underline', '밑줄'), toolB('strike', '취소선'), toolB('note', '메모'), 0, toolB('ink', '펜'), toolB('line', '선'), toolB('arrow', '화살표'), toolB('rect', '사각형'), toolB('ellipse', '원'), 'style', 0, ['stamp', '도장', stamps], ['sign', '서명', signs], ['flatten', '주석 굳히기', async () => await choice('주석 굳히기', '주석·도장·서명·양식을 본문에 합쳐 다른 사람이 옮기거나 지우기 어렵게 합니다.', [['', '취소'], ['y', '굳히기']]) === 'y' && act('flatten')]],
-  페이지: [['organize', '페이지 정리', () => toggleOrg()], 0, ['rotl', '왼쪽 회전', () => act('rotate', { pages: targets(), by: -90 }, 'assemble')], ['rotr', '오른쪽 회전', () => act('rotate', { pages: targets(), by: 90 }, 'assemble')], ['del', '삭제', delPages], ['blank', '빈 쪽 추가', () => act('blank', { at: T.cur + 1, size: T.info.pages[T.cur] }, 'assemble')], ['insert', '파일 끼워넣기', insertPdf], ['extract', '추출', () => exportPages()], ['copy', '복사', () => copyPages()], ['paste', '붙여넣기', () => pastePages()], 0, ['resize', '페이지 크기', () => pageSize()], ['box', '페이지 박스', () => pageBox()], ['tag', '레이블', () => pageLabel()], toolB('crop', '자르기'), 0, ['merge', '합치기', () => merge(T?.path ? [T.path] : []), 'any'], ['split', '나누기', split]],
-  변환: [['topdf', 'PDF로 변환', () => convertIn(), 'any'], 0, ['word', '워드로', () => toOffice('docx')], ['excel', '엑셀로', () => toOffice('xlsx')], ['ppt', 'PPT로', () => toOffice('pptx')], ['jpg', '그림으로', toImg], ['txt', '텍스트로', toTxt]],
+const toolB = (k, t) => [k, t, () => setTool(tool === k ? 'select' : k), 'tool'];
+// 아이콘 색: 기능 묶음마다 밝은 색 하나
+const HUE = { blue: '#2f7cf6', green: '#1fa463', orange: '#f08a24', amber: '#d9a400', pink: '#e2477c', red: '#e5484d', violet: '#7c5cff', teal: '#0fa3b1' };
+const IC = {}; for (const [c, ks] of Object.entries({ blue: 'open save saveas print topdf word mark insert extract merge split batch', green: 'excel jpg txt ocr compress fitw fitp', orange: 'edit text image link number header water organize rotl rotr blank copy cut paste crop resize box tag', amber: 'highlight underline strike note', pink: 'ink line arrow rect ellipse stamp sign flatten', red: 'del lock unlock redact', violet: 'select hand find undo redo compare qmenu def help meta two side night full more', teal: 'zoomin' })) for (const k of ks.split(' ')) IC[k] = HUE[c];
+const icon = k => `<span class="ic" style="--c:${IC[k] || HUE.violet}">${ICON[k] || ''}</span>`;
+const more = (t, items) => ['more', t, items];
+const M = {
+  홈: [['open', '열기', openDlg, 'any'], ['save', '저장', () => save()], ['saveas', '다른 이름', () => save(true)], ['print', '인쇄', printDoc], 0, ['undo', '되돌리기', undo], ['redo', '다시 하기', redo], 0, toolB('select', '선택'), toolB('hand', '이동'), ['find', '찾기', openFind], 0, ['fitw', '너비 맞춤', () => fit('w')], ['fitp', '쪽 맞춤', () => fit('p')], ['two', '두 쪽', () => { two = !two; fit('w'); drawRibbon(); }, 'mini'], ['side', '왼쪽 창', () => { document.body.classList.toggle('noside'); fit('w'); }, 'mini'], ['night', '어둡게', () => document.body.classList.toggle('night'), 'mini'], ['full', '전체 화면', () => H('full'), 'mini'], 0, ['batch', '여러 파일 처리', () => batch(), 'any'], more('설정', [['qmenu', 'Q 변환 메뉴', bgSettings], ['def', 'PDF 기본 프로그램 설정', async () => { await alertBox('PDF 기본 프로그램 설정', '확인을 누르면 윈도우 설정이 열립니다. 검색창에 .pdf를 입력하고 "나만의 PDF"를 고르세요.'); H('defaults'); }]]), ['help', '도움말', help, 'any']],
+  편집: [toolB('edit', '글자 수정'), toolB('text', '글 넣기'), ['image', '그림 넣기', async () => { const u = await importImg(false).catch(e => toast(e.message)); if (u) place(u, 220); }], ['mark', '책갈피', async () => { const v = await form('책갈피 추가', [{ name: 't', label: '이름', value: `${T.cur + 1}쪽` }], '추가', '', v => v.t.trim() ? '' : '이름을 넣어 주세요.'); if (v) { await act('bookmark', { title: v.t, page: T.cur }); document.body.classList.remove('noside'); showSide('marks'); } }], 0, ['number', '쪽 번호', () => header(true)], ['header', '머리글·바닥글', () => header(false)], ['water', '워터마크', water], 0, more('더 보기', [['link', '링크 넣기', () => setTool('link')]])],
+  주석: [toolB('highlight', '형광펜'), toolB('underline', '밑줄'), toolB('strike', '취소선'), toolB('note', '메모'), 0, toolB('ink', '펜'), toolB('line', '선'), toolB('arrow', '화살표'), toolB('rect', '사각형'), toolB('ellipse', '원'), 'style', 0, ['stamp', '도장', stamps], ['sign', '서명', signs], ['flatten', '주석 굳히기', async () => await choice('주석 굳히기', '주석·도장·서명·양식을 본문에 합쳐 다른 사람이 옮기거나 지우기 어렵게 합니다.', [['', '취소'], ['y', '굳히기']]) === 'y' && act('flatten')]],
+  페이지: [['organize', '페이지 정리', () => toggleOrg()], 0, ['rotl', '왼쪽 회전', () => act('rotate', { pages: targets(), by: -90 }, 'assemble')], ['rotr', '오른쪽 회전', () => act('rotate', { pages: targets(), by: 90 }, 'assemble')], ['del', '삭제', delPages], ['blank', '빈 쪽 추가', () => act('blank', { at: T.cur + 1, size: T.info.pages[T.cur] }, 'assemble')], ['insert', '파일 끼워넣기', insertPdf], ['extract', '추출', () => exportPages()], ['copy', '복사', () => copyPages()], ['paste', '붙여넣기', () => pastePages()], toolB('crop', '자르기'), 0, ['merge', '합치기', () => merge(T?.path ? [T.path] : []), 'any'], ['split', '나누기', split], 0, more('더 보기', [['resize', '페이지 크기', () => pageSize()], ['box', '페이지 박스(여백)', () => pageBox()], ['tag', '페이지 레이블', () => pageLabel()]])],
+  변환: [['topdf', 'PDF로 변환', () => convertIn(), 'any'], 0, ['word', '워드로', () => toOffice('docx')], ['excel', '엑셀로', () => toOffice('xlsx')], ['jpg', '그림으로', toImg], ['txt', '텍스트로', toTxt], 0, ['batch', '여러 파일 처리', () => batch(), 'any']],
   보안: [['lock', '암호 설정', protect], ['unlock', '암호 해제', unprotect], toolB('redact', '영구 가리기'), 0, ['meta', '문서 정보', meta]],
-  도구: [['ocr', '글자 인식(OCR)', ocr], ['compress', '용량 줄이기', compress], ['compare', '문서 비교', compare]],
+  도구: [['ocr', '글자 인식(OCR)', ocr], ['compress', '용량 줄이기', compress], ['compare', '문서 비교', compare], 0, ['batch', '여러 파일 처리', () => batch(), 'any']],
 };
+function moreMenu(b, items) {
+  const c = $('#ctx'), r = b.getBoundingClientRect(); hidePop();
+  c.replaceChildren(...items.map(([k, t, f]) => { const x = el('button', { onclick: () => { hideCtx(); if (!T && k !== 'qmenu' && k !== 'def') return; Promise.resolve(f()).catch(e => alertBox('처리하지 못했습니다', e.message)); } }); x.innerHTML = icon(k); x.append(el('span', { textContent: t })); return x; }));
+  c.hidden = false; c.style.left = Math.min(r.left, innerWidth - c.offsetWidth - 8) + 'px'; c.style.top = r.bottom + 4 + 'px';
+}
 function drawRibbon() {
   $('#menus').replaceChildren(...Object.keys(M).map(k => el('button', { textContent: k, className: k === menu ? 'on' : '', onclick: () => { menu = k; drawRibbon(); } })));
-  $('#ribbon').replaceChildren(...M[menu].map(x => { if (!x) return el('i'); if (x === 'style') { const w = el('div', { style: 'display:flex;gap:8px;align-items:center;padding:0 8px;flex:none;font-size:13px' }, '형광펜', el('input', { type: 'color', value: hicolor, ariaLabel: '형광펜 색', oninput: e => hicolor = e.target.value }), '선·글자', el('input', { type: 'color', value: color, ariaLabel: '선 색', oninput: e => color = e.target.value })), s = el('select', { ariaLabel: '선 굵기', style: 'width:auto', onchange: e => lw = +e.target.value }, ...[.5, 1, 2, 3, 5, 8].map(n => new Option(n + 'pt', n))); s.value = lw; w.append(s); return w; } const [k, t, f, o] = x, b = el('button', { className: (o === 'any' ? '' : 'doc ') + (o === 'tool' && tool === k || k === 'two' && two || k === 'organize' && document.body.classList.contains('organize') ? 'on' : ''), onclick: () => { if (o !== 'any' && !T) return; if (document.body.classList.contains('organize') && menu !== '페이지' || document.body.classList.contains('organize') && k === 'crop') toggleOrg(); Promise.resolve(f()).catch(e => alertBox('처리하지 못했습니다', e.message)); } }); b.innerHTML = ICON[k]; b.append(t); if (k === 'undo') b.disabled = !T?.info.canUndo; if (k === 'redo') b.disabled = !T?.info.canRedo; if (k === 'paste') b.disabled = !clip; return b; }));
+  $('#ribbon').replaceChildren(...M[menu].map(x => {
+    if (!x) return el('i');
+    if (x === 'style') { const w = el('div', { className: 'sty' }, '형광펜', el('input', { type: 'color', value: hicolor, ariaLabel: '형광펜 색', oninput: e => hicolor = e.target.value }), '선·글자', el('input', { type: 'color', value: color, ariaLabel: '선 색', oninput: e => color = e.target.value })), s = el('select', { ariaLabel: '선 굵기', style: 'width:auto', onchange: e => lw = +e.target.value }, ...[.5, 1, 2, 3, 5, 8].map(n => new Option(n + 'pt', n))); s.value = lw; w.append(s); return w; }
+    if (x[0] === 'more') { const b = el('button', { className: 'more' }); b.innerHTML = icon('more'); b.append(x[1]); b.onclick = e => { e.stopPropagation(); moreMenu(b, x[2]); }; return b; }
+    const [k, t, f, o] = x, b = el('button', { title: t, className: (o === 'any' ? '' : 'doc ') + (o === 'mini' ? 'mini ' : '') + (o === 'tool' && tool === k || k === 'two' && two || k === 'organize' && document.body.classList.contains('organize') ? 'on' : ''), onclick: () => { if (o !== 'any' && !T) return; if (document.body.classList.contains('organize') && menu !== '페이지' || document.body.classList.contains('organize') && k === 'crop') toggleOrg(); Promise.resolve(f()).catch(e => alertBox('처리하지 못했습니다', e.message)); } });
+    b.innerHTML = icon(k); b.append(t); if (k === 'undo') b.disabled = !T?.info.canUndo; if (k === 'redo') b.disabled = !T?.info.canRedo; if (k === 'paste') b.disabled = !clip; return b;
+  }));
 }
 function home() {
-  const q = (k, t, f) => { const b = el('button', { onclick: f }); b.innerHTML = ICON[k]; b.append(t); return b; };
+  const q = (k, t, f) => { const b = el('button', { onclick: f }); b.innerHTML = icon(k); b.append(t); return b; };
   const inst = cfg.canInstall ? el('div', { className: 'inst' }, el('div', {}, el('b', { textContent: '이 PC에 설치하기' }), el('p', { textContent: '시작 메뉴·바탕화면 바로가기와 PDF 연결이 만들어지고, 실행할 때 경고 창이 더 뜨지 않습니다. 관리자 권한은 필요 없습니다.' })), el('button', { className: 'pri', textContent: '설치', onclick: installApp })) : null;
   $('#home').replaceChildren(el('div', {}, el('h1', { textContent: '나만의 PDF' }), el('p', { textContent: '광고 없이, 파일은 이 PC 안에서만 처리합니다.' }), inst, el('div', { className: 'drop' }, el('button', { className: 'pri', textContent: '파일 열기', onclick: openDlg }), el('div', { textContent: '또는 파일을 여기로 끌어다 놓으세요' })), el('div', { className: 'quick' }, q('merge', '파일 합치기', () => merge()), q('topdf', 'PDF로 변환', () => convertIn()), q('jpg', '사진을 PDF로', () => merge()))), el('div', {}, el('h2', { textContent: '최근 문서' }), ...((cfg.recent || []).length ? cfg.recent.map(p => el('div', { className: 'item' }, el('button', { className: 'rl', title: p, textContent: base(p), onclick: () => openPath(p) }), el('small', { textContent: p.replace(/[\\/][^\\/]*$/, '').slice(-40) }), el('button', { textContent: '×', ariaLabel: '목록에서 빼기', onclick: () => { cfg.recent = cfg.recent.filter(x => x !== p); H('set', 'recent', cfg.recent); home(); } }))) : [el('p', { textContent: '아직 연 문서가 없습니다.' })]), el('p', { className: 'ver', textContent: `버전 ${cfg.version} · F1 도움말` })));
 }
@@ -435,4 +522,4 @@ addEventListener('keydown', e => {
 });
 addEventListener('dragover', e => { if (!dragTh) e.preventDefault(); }); addEventListener('drop', async e => { if (dragTh) return; e.preventDefault(); if ($('#dlg').open) return; const L = [...e.dataTransfer.files].map(f => host.pathOf(f)).filter(Boolean), img = L.filter(p => IMGX.includes(ext(p))); if (img.length > 1 && img.length === L.length) return merge(L); for (const p of L) if (['pdf', 'txt', 'npupdate', 'hwp', 'hwpx', ...IMGX, ...OFFX].includes(ext(p))) await openPath(p); else toast('열 수 없는 형식입니다: ' + base(p)); });
 $('#prev').onclick = () => goto(T.cur - (two ? 2 : 1)); $('#next').onclick = () => goto(T.cur + (two ? 2 : 1)); $('#zo').onclick = () => setZoom(T.zoom / 1.2); $('#zi').onclick = () => setZoom(T.zoom * 1.2); $('#zoom').onclick = () => setZoom(1); $('#pgno').onkeydown = e => { if (e.key === 'Enter') { goto((+e.target.value || 1) - 1); e.target.blur(); } }; $('#pgno').onblur = status;
-(async () => { const b = await H('boot'); cfg = b.cfg; cfg.win = b.win; cfg.version = b.version; cfg.autoUpdate = b.autoUpdate; cfg.canInstall = b.canInstall; TS = cfg.ts || 150; document.documentElement.style.setProperty('--tw', TS + 'px'); fonts = b.fonts; if (fonts.some(f => f[0] === 'malgun')) fonts.sort((a, b) => b[0].startsWith('malgun') - a[0].startsWith('malgun')); setTool('select'); home(); await engineReady; H('ready'); })();
+(async () => { const b = await H('boot'); cfg = b.cfg; cfg.win = b.win; cfg.version = b.version; cfg.autoUpdate = b.autoUpdate; cfg.canInstall = b.canInstall; TS = cfg.ts || 150; document.documentElement.style.setProperty('--tw', TS + 'px'); fonts = b.fonts; if (fonts.some(f => f[0] === 'malgun')) fonts.sort((a, b) => b[0].startsWith('malgun') - a[0].startsWith('malgun')); setTool('select'); home(); await engineReady; if (!b.hidden && cfg.restore !== false) await restoreSession(); await recoverAsk(); H('ready'); })();
