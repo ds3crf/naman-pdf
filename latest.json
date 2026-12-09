@@ -1,9 +1,9 @@
 {
  "name": "naman-pdf",
- "version": "1.4.1",
- "sha256": "5ad3653e93568913c073375dde49d21122845c00d6dde3e4a4f9fc66bbd15f00",
- "size": 28723819,
- "url": "https://raw.githubusercontent.com/ds3crf/naman-pdf/updates/naman-pdf-1.4.1.npupdate",
- "sig": "5ESKHW7HdicX5XShOLkn+k+kafb9wad3A6t7B+svXb7qwrtnRq8rTkddkgU+yMlWfSb6VGYSDrPdLXaeJHgHAw==",
- "notes": "더 빠르게 열기: 흐린 미리보기를 먼저 보여 주고 선명하게 바꿈, 화면 그리기 속도 개선"
+ "version": "1.5.0",
+ "sha256": "562196760bb69d12063a3e3d720b45e88b68b872b592df2a5e21978eff3c612d",
+ "size": 28760026,
+ "url": "https://raw.githubusercontent.com/ds3crf/naman-pdf/updates/naman-pdf-1.5.0.npupdate",
+ "sig": "14fxzsEKfXZzvCkw7rzeCqO1mobCrMWl7ueHPIi9F7X6Z7Phe74u9zBhYxg8OM6DXmgfSbby1AZZTw8a53pwAw==",
+ "notes": "밝은 아이콘 디자인, 저장 안 한 문서 자동 복구, 열려 있던 문서 다시 열기, 여러 파일 한꺼번에 처리, 글자 단위 문서 비교, 메뉴 정리(PPT 변환 빼고 Q메뉴에 합치기 추가)"
 }
