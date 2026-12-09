@@ -1,0 +1,13 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>변환 메뉴</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<style>
+html,body{margin:0;height:100%;background:transparent;overflow:hidden;font:600 14px "Malgun Gothic","맑은 고딕","Noto Sans CJK KR",sans-serif;user-select:none}
+svg{position:absolute;inset:0;width:100%;height:100%}
+.seg{fill:#23272eeb;stroke:#3b414b;stroke-width:1.5;transition:fill .08s}.seg.on{fill:#b8321f}
+.mid{fill:#15181df2;stroke:#3b414b;stroke-width:1.5}.mid.on{fill:#3b414b}
+.lab{position:absolute;transform:translate(-50%,-50%);display:grid;justify-items:center;gap:3px;color:#e9ecef;pointer-events:none;text-align:center}.lab svg{position:static;width:24px;height:24px;stroke-width:1.7}.lab.on{color:#fff}
+#c{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:#aeb4bd;font-size:13px;pointer-events:none;text-align:center;line-height:1.3}
+@keyframes pop{from{transform:scale(.82);opacity:0}}body.show #w{animation:pop .12s ease-out}@media (prefers-reduced-motion:reduce){body.show #w{animation:none}}
+#w{position:absolute;inset:0}
+</style></head><body><div id="w"><svg id="ring" viewBox="0 0 380 380"></svg><div id="labs"></div><div id="c">여기 놓으면<br>취소</div></div>
+<script src="icons.js"></script><script src="radial.js"></script></body></html>

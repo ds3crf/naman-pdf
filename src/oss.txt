@@ -1,0 +1,6 @@
+나만의 PDF는 아래 공개 소프트웨어로 만들었습니다.
+MuPDF (AGPL-3.0, Artifex) / Electron (MIT) / Tesseract.js, tessdata (Apache-2.0) / docx (MIT) / ExcelJS (MIT) / PptxGenJS (MIT) / Lucide (ISC)
+rhwp — 한글(HWP·HWPX) 읽기 (MIT, © Edward Kim, github.com/edwardkim/rhwp) / koffi — 윈도우 기능 호출 (MIT, Niels Martignène)
+나눔고딕·나눔명조 (SIL OFL 1.1)
+끌다가 Q 변환 메뉴는 Plopp(이수훈, AGPL-3.0)의 사용 방식을 참고했습니다.
+이 프로그램을 다른 사람에게 배포할 때는 AGPL-3.0에 따라 소스코드도 함께 제공해야 합니다. 소스는 이 폴더에 들어 있습니다.
