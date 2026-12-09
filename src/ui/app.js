@@ -106,7 +106,10 @@ async function step() {
   const t = T; if (!t || !t.zoom) return false; const v = $('#view').getBoundingClientRect(), L = pgs(), dpr = devicePixelRatio; const vis = [], near = [];
   if (v.height) L.forEach((d, i) => { const r = d.getBoundingClientRect(); if (r.bottom > v.top && r.top < v.bottom) vis.push([d, i, r]); else if (r.bottom > v.top - 900 && r.top < v.bottom + 1200) near.push([d, i]); else if (d.key && (r.bottom < v.top - 4000 || r.top > v.bottom + 4000)) { d.key = ''; d.querySelectorAll('canvas').forEach(c => c.remove()); } });
   const put = (d, im, cls) => { const c = el('canvas', { width: im.w, height: im.h, className: cls }); c.getContext('2d').putImageData(new ImageData(im.data, im.w, im.h), 0, 0); d.querySelector('canvas.' + cls)?.remove(); d.insertBefore(c, d.querySelector('svg')); return c; };
+  const quick = async (d, i) => { const [w, h] = t.info.pages[i], k = Math.min(t.zoom * PX * dpr * .3, 600 / Math.max(w, h)), ver = t.ver, im = await E('render', { id: t.id, page: i, scale: k }); if (T !== t || ver !== t.ver || +d.dataset.i !== i || !d.isConnected || d.querySelector('canvas.lo')) return true; put(d, im, 'lo'); d.key = 'quick'; return true; };
   const one = async (d, i) => { const [w, h] = t.info.pages[i], s = t.zoom * PX * dpr, k = Math.min(s, Math.sqrt(CAP / w / h)), key = `${t.id}:${t.ver}:${k.toFixed(4)}`; if (d.key === key) return false; const ver = t.ver, im = await E('render', { id: t.id, page: i, scale: k }); if (T !== t || ver !== t.ver || +d.dataset.i !== i || !d.isConnected) return true; d.querySelector('canvas.hi')?.remove(); put(d, im, 'lo'); d.key = key; return true; };
+  // 처음 보이는 쪽은 흐린 미리보기를 먼저 빠르게 보여 주고, 그 다음 선명하게 다시 그린다
+  for (const [d, i] of vis) if (!d.querySelector('canvas.lo') && await quick(d, i)) return true;
   for (const [d, i] of vis) if (await one(d, i)) return true;
   for (const [d, i, r] of vis) { // 큰 도면 확대: 보이는 부분만 선명하게 다시 그린다
     const [w, h] = t.info.pages[i], s = t.zoom * PX * dpr; if (s <= Math.sqrt(CAP / w / h) * 1.01) { d.querySelector('canvas.hi')?.remove(); continue; }

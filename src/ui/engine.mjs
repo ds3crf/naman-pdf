@@ -190,15 +190,17 @@ export function createEngine(m, loadFont) {
     for (const r of rows) { r.l.sort((a, b) => a.bbox[0] - b.bbox[0]); const f = r.l[0]; items.push({ type: 'line', y: f.bbox[1], x: f.bbox[0], r: Math.max(...r.l.map(l => l.bbox[2])), h: f.bbox[3] - f.bbox[1], block: f.block, cells: r.l.map(l => ({ x: l.bbox[0], text: l.text.trim() })), size: f.size, bold: f.bold, color: f.color }); }
     return items.sort((a, b) => a.y - b.y);
   }
-  function draw(s, i, scale, clip, extras = true) {
+  function draw(s, i, scale, clip, extras = true, alpha = false) {
     let dl = extras && s.lists.get(i);
     if (!dl) { const p = s.doc.loadPage(i); dl = p.toDisplayList(extras); p.destroy(); if (extras) { s.lists.set(i, dl); if (s.lists.size > 8) s.lists.delete(s.lists.keys().next().value); } }
     const b = dl.getBounds(); const r = clip || [0, 0, Math.max(1, Math.round((b[2] - b[0]) * scale)), Math.max(1, Math.round((b[3] - b[1]) * scale))];
-    const pix = new m.Pixmap(RGB, r, false); pix.clear(255);
+    const pix = new m.Pixmap(RGB, r, alpha); pix.clear(255);
     const dev = new m.DrawDevice(Matrix.identity, pix); dl.run(dev, [scale, 0, 0, scale, -b[0] * scale, -b[1] * scale]); dev.close(); dev.destroy();
     return pix;
   }
   function rgba(pix) {
+    // 투명 채널이 있는 그림은 이미 화면용 RGBA 배열이므로 그대로 복사만 한다
+    if (pix.getAlpha() && pix.getStride() === pix.getWidth() * 4) { const w = pix.getWidth(), h = pix.getHeight(), out = new Uint8ClampedArray(pix.getPixels()); pix.destroy(); return { w, h, data: out }; }
     const w = pix.getWidth(), h = pix.getHeight(), src = pix.getPixels(), st = pix.getStride(), out = new Uint8ClampedArray(w * h * 4);
     for (let y = 0, o = 0; y < h; y++) for (let x = 0, p = y * st; x < w; x++, p += 3, o += 4) { out[o] = src[p]; out[o + 1] = src[p + 1]; out[o + 2] = src[p + 2]; out[o + 3] = 255; }
     pix.destroy(); return { w, h, data: out };
@@ -219,7 +221,7 @@ export function createEngine(m, loadFont) {
     auth({ id, password }) { D(id).doc.authenticatePassword(password); return info(id); },
     undo({ id }) { const s = D(id); clean(s); if (s.doc.canUndo()) s.doc.undo(); s.dirty = true; return info(id); },
     redo({ id }) { const s = D(id); clean(s); if (s.doc.canRedo()) s.doc.redo(); s.dirty = true; return info(id); },
-    render: ({ id, page, scale, clip }) => rgba(draw(D(id), page, scale, clip)),
+    render: ({ id, page, scale, clip }) => rgba(draw(D(id), page, scale, clip, true, true)),
     image({ id, page, dpi = 150, format = 'png', extras = true }) { const p = draw(D(id), page, dpi / 72, null, extras); p.setResolution(dpi, dpi); const r = new Uint8Array(format === 'jpg' ? p.asJPEG(88) : p.asPNG()); p.destroy(); return r; },
     lines: ({ id, page }) => lines(D(id).doc.loadPage(page)),
     text({ id, page }) { let b = -1, t = ''; for (const l of lines(D(id).doc.loadPage(page))) { if (b >= 0 && l.block !== b) t += '\n'; b = l.block; t += l.text.trimEnd() + '\n'; } return t; },
