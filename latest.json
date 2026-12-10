@@ -1,9 +1,9 @@
 {
  "name": "naman-pdf",
- "version": "1.5.3",
- "sha256": "e1d560c267cc89b8693ffc736005038c7c8033bf71bbfd5818bc9c51b94c1a91",
- "size": 28761320,
- "url": "https://raw.githubusercontent.com/ds3crf/naman-pdf/updates/naman-pdf-1.5.3.npupdate",
- "sig": "VoYbU+UM72SmkOLe9DuaBRCesiZDQokVE6/TOPAgzh2hQZJk4432+r9g/QPPEQj5RTgah9GAbXXU3vSOI92QDg==",
- "notes": "왼쪽 창 경계를 끌어서 크기 조절 (두 번 누르면 원래 크기)"
+ "version": "1.5.4",
+ "sha256": "a4d2a01882a475c11d42d934f316b1edebc1bdf20ee5e3a8dd59d67134e76ce3",
+ "size": 28761445,
+ "url": "https://raw.githubusercontent.com/ds3crf/naman-pdf/updates/naman-pdf-1.5.4.npupdate",
+ "sig": "vKcD2UWSC5qNdH1saWR5tNk/ee0sEiHheFt6HxfKxNBQCxAMPDD7bLCbWHnC8BA4ewC0TeVZyXzhPqcus83JDQ==",
+ "notes": "두 쪽 보기에서 가운데 여백 줄임"
 }
