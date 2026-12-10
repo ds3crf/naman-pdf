@@ -1,9 +1,9 @@
 {
  "name": "naman-pdf",
- "version": "1.5.2",
- "sha256": "20f3559140af547a0cb67f655683f044681d9f42575756e4e45a49318b1bb367",
- "size": 28760974,
- "url": "https://raw.githubusercontent.com/ds3crf/naman-pdf/updates/naman-pdf-1.5.2.npupdate",
- "sig": "RHOG476nfAS74xMoRsci2xwY4GR1OT/NTRep/q6RxeZP2fbnwOA+bbXwMY8oWaHkT6k51vT/vRvLvDQb6JiYBw==",
- "notes": "페이지 정리 화면: 탭을 왼쪽 세로 띠로 옮기고, 미리보기를 빈칸 없이 줄 맞춤"
+ "version": "1.5.3",
+ "sha256": "e1d560c267cc89b8693ffc736005038c7c8033bf71bbfd5818bc9c51b94c1a91",
+ "size": 28761320,
+ "url": "https://raw.githubusercontent.com/ds3crf/naman-pdf/updates/naman-pdf-1.5.3.npupdate",
+ "sig": "VoYbU+UM72SmkOLe9DuaBRCesiZDQokVE6/TOPAgzh2hQZJk4432+r9g/QPPEQj5RTgah9GAbXXU3vSOI92QDg==",
+ "notes": "왼쪽 창 경계를 끌어서 크기 조절 (두 번 누르면 원래 크기)"
 }
