@@ -48,3 +48,14 @@ input:not([type=checkbox],[type=color],[type=range]),select,textarea{border:1px 
 header{background:#fff}#menus button.on{color:var(--red)}
 .tdiff{flex:1;overflow:auto;background:#fafbfc;border:1px solid var(--line);border-radius:8px;padding:8px;user-select:text}.hunk{background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:8px}.hunk .pg{font-weight:700;color:var(--red);padding:2px 6px;margin-bottom:4px}.ln{white-space:pre-wrap;font-size:14px;padding:2px 6px;border-radius:4px}.ln.del{background:#fdecec;color:#8a1c1c}.ln.add{background:#e6f7ee;color:#0d5c33}mark.del{background:#f6b3b3;color:inherit}mark.add{background:#9fe3bd;color:inherit}
 #ctx button span.ic{flex:none}
+
+/* 페이지 정리 화면: 탭은 왼쪽 좁은 세로 띠, 미리보기는 줄 높이를 맞춰 빈칸 없이 */
+.organize aside{flex-direction:row}
+.organize #sidetabs{flex-direction:column;width:64px;padding:10px 6px;gap:4px;border-right:1px solid var(--line);background:#f4f5f7;flex:none}
+.organize #sidetabs button{flex:none;font-size:12px;padding:8px 2px}
+.organize #thumbs,.organize #marks,.organize #notes{flex:1;min-width:0}
+.organize #thumbs{gap:10px;padding:14px}
+.organize #thumbs::after{content:"";flex-grow:999}
+.organize .th{padding:6px;min-width:0}
+.organize .th canvas{max-width:100%}
+.organize .th{padding:0 0 4px;border-radius:4px}.organize .th.sel{background:none;box-shadow:0 0 0 4px #f5d5cf}.organize .th canvas{margin:0 0 4px}
