@@ -10,7 +10,9 @@ const REC = () => path.join(app.getPath('userData'), 'recover');
 const LOGF = () => path.join(app.getPath('userData'), 'log.txt');
 function log(...a) { try { const f = LOGF(); fs.mkdirSync(path.dirname(f), { recursive: true }); if (fs.existsSync(f) && fs.statSync(f).size > 1e6) fs.renameSync(f, f + '.old'); fs.appendFileSync(f, `[${new Date().toLocaleString('ko-KR')}] v${VERSION} ${a.join(' ')}\n`); } catch {} }
 process.on('uncaughtException', e => log('main', e?.stack || e)); process.on('unhandledRejection', e => log('main-promise', e?.stack || e));
-if (process.argv.includes('--uninstall')) { app.whenReady().then(uninstall); } else if (!app.requestSingleInstanceLock()) app.exit();
+// 다시 시작할 때는 이전 프로그램이 완전히 꺼질 때까지 기다린다 (기다리지 않으면 새 버전이 '시작 실패'로 잘못 기록됨)
+function gotLock() { if (app.requestSingleInstanceLock()) return true; if (!process.argv.includes('--relaunched')) return false; const z = new Int32Array(new SharedArrayBuffer(4)); for (let i = 0; i < 60; i++) { Atomics.wait(z, 0, 0, 250); if (app.requestSingleInstanceLock()) return true; } return false; }
+if (process.argv.includes('--uninstall')) { app.whenReady().then(uninstall); } else if (!gotLock()) { if (CORE.trial) try { fs.unlinkSync(CORE.trial); } catch {} app.exit(); }
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 const MIME = { '.html': 'text/html;charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.ttf': 'font/ttf', '.gz': 'application/octet-stream', '.png': 'image/png' };
 const FONTS = { nanum: ['나눔고딕', path.join(UI, 'fonts/nanum.ttf')], nanumb: ['나눔고딕 굵게', path.join(UI, 'fonts/nanumb.ttf')], myeongjo: ['나눔명조', path.join(UI, 'fonts/myeongjo.ttf')] };
@@ -72,7 +74,7 @@ const api = {
   install: () => install(),
   applyUpdate: f => applyUpdate(f),
   checkUpdate: () => checkUpdate(true),
-  relaunch: () => { app.relaunch({ args: process.argv.slice(1).filter(a => a !== '--hidden' && !OPENX.test(a)) }); },
+  relaunch: hidden => { app.relaunch({ args: [...process.argv.slice(1).filter(a => !['--hidden', '--relaunched'].includes(a) && !OPENX.test(a)), '--relaunched', ...(hidden ? ['--hidden'] : [])] }); },
   progress: v => win.setProgressBar(v),
   notify: (title, body, p) => { if (!Notification.isSupported()) return; const n = new Notification({ title, body, icon: path.join(__dirname, 'icon.png'), silent: true }); n.on('click', () => p ? shell.showItemInFolder(p) : showWin()); n.show(); },
   mkdirIn: async (dir, name) => { let p = path.join(dir, name.replace(/[<>:"/\\|?*]/g, '_')), i = 1; while (fs.existsSync(p)) p = path.join(dir, `${name} (${i++})`); await fs.promises.mkdir(p); return p; },
@@ -242,7 +244,7 @@ async function install() {
   await copyDir(appDir(), INSTALL_DIR);
   for (const l of LNK()) try { fs.mkdirSync(path.dirname(l), { recursive: true }); shell.writeShortcutLink(l, 'create', { target: exe, icon: exe, iconIndex: 0, description: '광고 없는 PDF 프로그램' }); } catch {}
   await register(exe); log('installed to', INSTALL_DIR);
-  app.relaunch({ execPath: exe, args: [] }); return INSTALL_DIR;
+  app.relaunch({ execPath: exe, args: ['--relaunched'] }); return INSTALL_DIR;
 }
 async function uninstall() {
   const r = dialog.showMessageBoxSync({ type: 'question', buttons: ['취소', '제거'], defaultId: 1, cancelId: 0, title: '나만의 PDF 제거', message: '나만의 PDF를 이 PC에서 지울까요?', detail: '만든 PDF 파일은 지워지지 않습니다.' });
