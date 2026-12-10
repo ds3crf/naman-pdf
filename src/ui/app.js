@@ -99,14 +99,14 @@ function layout() {
   T.info.pages.forEach(([w, h], i) => { let d = old[i]; if (!d) { d = el('div', { className: 'pg' }); d.append(document.createElementNS('http://www.w3.org/2000/svg', 'svg')); P.append(d); } d.dataset.i = i; d.style.width = w * z + 'px'; d.style.height = h * z + 'px'; d.querySelector('svg').setAttribute('viewBox', `0 0 ${w} ${h}`); });
   old.slice(N()).forEach(d => d.remove()); if (P.dataset.doc !== String(T.id)) { P.dataset.doc = T.id; pgs().forEach(d => { d.key = ''; d.querySelectorAll('canvas').forEach(c => c.remove()); }); } overlay(); pump();
 }
-function fit(m) { const v = $('#view'), [w, h] = T.info.pages[T.cur], W0 = (v.clientWidth - 52 - (two ? 14 : 0)) / (two ? 2 : 1); setZoom(m === 'w' ? Math.min(W0 / w / PX, 3) : Math.min(W0 / w, (v.clientHeight - 32) / h) / PX); goto(T.cur); }
+function fit(m) { const v = $('#view'), [w, h] = T.info.pages[T.cur], W0 = (v.clientWidth - 52 - (two ? 12 : 0)) / (two ? 2 : 1), w2 = two ? Math.max(w, (T.info.pages[T.cur ^ 1] || [w])[0]) : w; setZoom(m === 'w' ? Math.min(W0 / w2 / PX, 3) : Math.min(W0 / w, (v.clientHeight - 32) / h) / PX); goto(T.cur); }
 function setZoom(z, cx, cy) {
   const v = $('#view'), r = v.getBoundingClientRect(); z = Math.max(.1, Math.min(16, z)); cx ??= r.left + r.width / 2; cy ??= r.top + r.height / 2;
   const d = pgs()[T.cur], b = d?.getBoundingClientRect(), fx = b && (cx - b.left) / b.width, fy = b && (cy - b.top) / b.height; T.zoom = z; layout();
   if (b?.width) { const n = d.getBoundingClientRect(); v.scrollLeft += n.left + fx * n.width - cx; v.scrollTop += n.top + fy * n.height - cy; } status(); pump();
 }
 // 가로·세로 쪽이 섞인 문서는 넓은 쪽에 맞춰 칸이 넓어지므로, 고른 쪽이 화면 가운데 오게 옆으로도 맞춘다
-function goto(i) { i = Math.max(0, Math.min(N() - 1, i)); T.cur = i; const d = pgs()[i], v = $('#view'); if (d) { const r = d.getBoundingClientRect(), b = v.getBoundingClientRect(); v.scrollTop += r.top - b.top - 10; v.scrollLeft += r.width <= v.clientWidth ? r.left + r.width / 2 - (b.left + v.clientWidth / 2) : r.left - b.left - 16; } status(); }
+function goto(i) { i = Math.max(0, Math.min(N() - 1, i)); T.cur = i; const d = pgs()[i], v = $('#view'); if (d) { const r = d.getBoundingClientRect(), b = v.getBoundingClientRect(); v.scrollTop += r.top - b.top - 10; const pr = two && pgs()[i ^ 1], q = pr ? pr.getBoundingClientRect() : r, L = Math.min(r.left, q.left), W = Math.max(r.right, q.right) - L; v.scrollLeft += W <= v.clientWidth ? L + W / 2 - (b.left + v.clientWidth / 2) : L - b.left - 16; } status(); }
 function status() { if (!T) return; if (document.activeElement !== $('#pgno')) $('#pgno').value = T.cur + 1; $('#pgall').textContent = `/ ${N()}쪽`; $('#zoom').textContent = Math.round(T.zoom * 100) + '%'; document.querySelectorAll('.th').forEach((t, i) => { t.classList.toggle('cur', i === T.cur); t.classList.toggle('sel', T.pages.has(i)); }); }
 let pumping = false, again = false;
 async function pump() {
