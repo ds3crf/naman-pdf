@@ -135,6 +135,12 @@ async function step() {
 let st; $('#view').addEventListener('scroll', () => { if (!T) return; clearTimeout(st); st = setTimeout(() => { if (!T) return; const v = $('#view').getBoundingClientRect(), m = v.top + v.height * .35; let best = T.cur, bd = 1e9; pgs().forEach((d, i) => { const r = d.getBoundingClientRect(), k = r.top <= m && r.bottom >= m ? 0 : Math.min(Math.abs(r.top - m), Math.abs(r.bottom - m)); if (k < bd) { bd = k; best = i; } }); if (best !== T.cur) { T.cur = best; document.querySelectorAll('.th')[best]?.scrollIntoView({ block: 'nearest' }); } status(); pump(); }, 60); $('#selbar').hidden = true; });
 $('#thumbs').addEventListener('scroll', () => pump());
 addEventListener('wheel', e => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+// 왼쪽 창 경계를 끌어서 폭(=미리보기 크기)을 바꾼다
+function setTS(n, save) { TS = Math.round(Math.max(70, Math.min(innerWidth * .6 - 46, n))); document.documentElement.style.setProperty('--tw', TS + 'px'); side(); if (save) H('set', 'ts', TS); }
+$('#split').onpointerdown = e => { e.preventDefault(); const s = $('#split'), x0 = e.clientX, t0 = TS; s.setPointerCapture(e.pointerId); s.classList.add('on'); let raf;
+  s.onpointermove = m => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => setTS(t0 + m.clientX - x0)); };
+  s.onpointerup = () => { s.onpointermove = s.onpointerup = null; s.classList.remove('on'); setTS(TS, true); if (T) { fit('w'); pump(); } }; };
+$('#split').ondblclick = () => { setTS(150, true); if (T) fit('w'); };
 $('#thumbs').addEventListener('wheel', e => { if (!e.ctrlKey || !T) return; e.preventDefault(); const n = Math.round(Math.max(70, Math.min(480, TS * (e.deltaY < 0 ? 1.15 : 1 / 1.15)))); if (n === TS) return; TS = n; document.documentElement.style.setProperty('--tw', TS + 'px'); H('set', 'ts', TS); side(); document.querySelector('.th.cur')?.scrollIntoView({ block: 'nearest' }); pump(); }, { passive: false });
 addEventListener('pointerdown', e => { if (!e.target.closest('#ctx')) hideCtx(); sideActive = !!e.target.closest('aside'); }, true); addEventListener('resize', () => T && pump());
 $('#view').addEventListener('wheel', e => { if (e.ctrlKey) { e.preventDefault(); setZoom(T.zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15), e.clientX, e.clientY); } }, { passive: false });

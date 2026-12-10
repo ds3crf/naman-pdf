@@ -10,7 +10,7 @@ header{background:var(--panel);border-bottom:1px solid var(--line)}
 #ribbon button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-width:62px;padding:5px 7px;font-size:13px;white-space:nowrap;flex:none}#ribbon svg,#home .quick svg,#ctx svg{width:19px;height:19px;stroke-width:1.9}#ribbon button.on{background:var(--soft);color:var(--red)}#ribbon i{width:1px;background:var(--line);margin:6px 6px;flex:none}
 .empty #ribbon .doc{opacity:.38;pointer-events:none}
 #findbar{position:absolute;right:26px;top:150px;z-index:20;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px;display:flex;gap:4px;align-items:center;box-shadow:0 6px 20px #0003}#findn{min-width:70px;text-align:center;color:var(--sub)}
-main{flex:1;display:flex;min-height:0}aside{width:calc(var(--tw,150px) + 46px);max-width:45vw;background:#f4f5f7;border-right:1px solid var(--line);display:flex;flex-direction:column;flex:none}.empty aside,.empty footer,.empty #view{display:none}body:not(.empty) #home{display:none}.noside aside{display:none}
+main{flex:1;display:flex;min-height:0}aside{width:calc(var(--tw,150px) + 46px);max-width:60vw;background:#f4f5f7;border-right:1px solid var(--line);display:flex;flex-direction:column;flex:none}.empty aside,.empty footer,.empty #view{display:none}body:not(.empty) #home{display:none}.noside aside{display:none}
 #sidetabs{display:flex;padding:6px;gap:2px}#sidetabs button{flex:1;padding:4px}#sidetabs .on{background:#fff;font-weight:700;box-shadow:0 0 0 1px var(--line)}
 #thumbs,#marks,#notes{flex:1;overflow:auto;padding:6px 10px}
 .th{text-align:center;padding:7px;border-radius:6px;font-size:13px;position:relative;cursor:pointer}.th canvas{display:block;margin:0 auto 4px;background:#fff;box-shadow:0 0 0 1px #c3c8ce}.th.sel{background:#f5d5cf}.th.cur{font-weight:700}.th.cur canvas{box-shadow:0 0 0 2px var(--red)}.th.before::before,.th.after::after{content:"";position:absolute;left:4px;right:4px;height:3px;background:var(--red);border-radius:2px}.th.before::before{top:-2px}.th.after::after{bottom:-2px}
@@ -59,3 +59,6 @@ header{background:#fff}#menus button.on{color:var(--red)}
 .organize .th{padding:6px;min-width:0}
 .organize .th canvas{max-width:100%}
 .organize .th{padding:0 0 4px;border-radius:4px}.organize .th.sel{background:none;box-shadow:0 0 0 4px #f5d5cf}.organize .th canvas{margin:0 0 4px}
+
+#split{width:6px;margin-left:-3px;margin-right:-3px;cursor:col-resize;position:relative;z-index:5;flex:none}#split:hover,#split.on{background:color-mix(in srgb,var(--red) 35%,transparent)}
+.empty #split,.organize #split,.noside #split{display:none}
