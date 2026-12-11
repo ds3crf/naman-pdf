@@ -1,9 +1,9 @@
 {
  "name": "naman-pdf",
- "version": "1.5.5",
- "sha256": "6e7ab0ef53c7ae83bc7e5578a86cffba6f7917824f40343ee9a63f49285a88c9",
- "size": 28765515,
- "url": "https://raw.githubusercontent.com/ds3crf/naman-pdf/updates/naman-pdf-1.5.5.npupdate",
- "sig": "kUEMgMQkxeuuJNxW+BupNxkSp6fwaTrzL0jvUL0C6ndS8eo5fvXMf4LhR2Nq2XYJTjbllXPGMUMG5MvPxxJvAQ==",
- "notes": "나만의 PDF 프린터 추가 (오토캐드 등에서 인쇄 목록에 표시)"
+ "version": "1.5.6",
+ "sha256": "3e712a8ff076cc2a3a2cebe38177d68321ac2bae55596f3f64a9c8b09193dd59",
+ "size": 28765816,
+ "url": "https://raw.githubusercontent.com/ds3crf/naman-pdf/updates/naman-pdf-1.5.6.npupdate",
+ "sig": "18j1meODIN3AC+ibKIW5la7mS3MLt76BDupP5h/N40EPQp/k9NFMwJrWZToaw/n8DRSoxWvlo1vE7gwcFCDUBQ==",
+ "notes": "업데이트 뒤 창이 안 뜨던 문제 수정"
 }
