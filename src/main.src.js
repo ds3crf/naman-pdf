@@ -24,7 +24,7 @@ const saveCfg = () => { fs.mkdirSync(path.dirname(CFG()), { recursive: true }); 
 const OPENX = /\.(pdf|npupdate)$/i, filesIn = argv => argv.slice(1).filter(a => OPENX.test(a) && fs.existsSync(a)).map(a => path.resolve(a));
 const send = () => { if (!ready) return; if (queue.length) { win.webContents.send('open-files', queue); queue = []; } for (const j of jobs.splice(0)) win.webContents.send('job', j); };
 app.on('second-instance', (e, argv, cwd) => { queue.push(...argv.slice(1).filter(a => OPENX.test(a)).map(a => path.resolve(cwd, a)).filter(fs.existsSync)); if (win) { showWin(); send(); } });
-const showWin = () => { if (!win) return; if (!win.isVisible()) win.show(); if (win.isMinimized()) win.restore(); win.focus(); };
+const showWin = () => { if (!win) return; if (win.isDestroyed()) { log('창이 없어 다시 시작'); app.relaunch({ args: process.argv.slice(1).filter(a => !['--hidden', '--relaunched'].includes(a) && !OPENX.test(a)) }); return app.exit(0); } if (!win.isVisible()) win.show(); if (win.isMinimized()) win.restore(); win.focus(); };
 const unique = p => { const x = path.parse(p); let q = p, i = 1; while (fs.existsSync(q)) q = path.join(x.dir, `${x.name} (${i++})${x.ext}`); return q; };
 async function atomic(p, data) {
   const t = path.join(path.dirname(p), `~np${crypto.randomBytes(4).toString('hex')}.tmp`);
@@ -108,7 +108,7 @@ const api = {
   copy: t => clipboard.writeText(t),
   full: () => win.setFullScreen(!win.isFullScreen()),
   title: t => win.setTitle(t),
-  quit: () => { quitting = true; radial?.destroy(); tray?.destroy(); app.quit(); },
+  quit: () => { quitting = true; for (const o of [radial, tray]) try { if (o && !o.isDestroyed()) o.destroy(); } catch {} app.quit(); setTimeout(() => app.exit(0), 4000); },
   showWin: () => showWin(),
   log: m => log('ui', String(m).slice(0, 4000)),
   recoverPut: async (id, meta, bytes) => { if (!/^[a-z0-9]+$/.test(id)) return; const d = REC(); await fs.promises.mkdir(d, { recursive: true }); await atomic(path.join(d, id + '.pdf'), bytes); await fs.promises.writeFile(path.join(d, id + '.json'), JSON.stringify({ ...meta, time: Date.now() })); },
@@ -188,7 +188,8 @@ app.whenReady().then(() => {
     else win.webContents.send('closing');
   });
   win.webContents.on('will-navigate', e => e.preventDefault()); win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  win.webContents.on('render-process-gone', () => { quitting = true; dialog.showErrorBox('나만의 PDF', '프로그램에 문제가 생겨 종료합니다. 다시 실행해 주세요.'); app.quit(); });
+  win.on('closed', () => { if (!quitting) log('창이 예기치 않게 닫힘'); setTimeout(() => app.exit(0), 3000); });
+  win.webContents.on('render-process-gone', (e, d) => { log('화면 프로세스 종료: ' + (d && d.reason)); quitting = true; dialog.showErrorBox('나만의 PDF', '프로그램에 문제가 생겨 종료합니다. 다시 실행해 주세요.'); app.quit(); });
   win.loadURL('app://app/index.html');
   startBg(); startAutoUpdate();
   if (process.env.NP_RADIAL_TEST) setTimeout(() => showRadial({ x: 500, y: 400 }), 1500);
@@ -203,7 +204,7 @@ function applyBg() {
 }
 function trayMenu() {
   const b = bgCfg(), set = k => i => api.bgSet({ [k]: i.checked });
-  return Menu.buildFromTemplate([{ label: '나만의 PDF 열기', click: showWin }, { type: 'separator' }, { label: '끌다가 Q 변환 메뉴 사용', type: 'checkbox', checked: b.qmenu, click: set('qmenu') }, { label: 'Windows를 켤 때 자동 실행', type: 'checkbox', checked: b.auto, click: set('auto') }, { label: '창을 닫아도 알림 영역에서 실행', type: 'checkbox', checked: b.bg, click: set('bg') }, { type: 'separator' }, { label: '종료', click: () => { showWin(); win.webContents.send('closing'); } }]);
+  return Menu.buildFromTemplate([{ label: '나만의 PDF 열기', click: showWin }, { type: 'separator' }, { label: '끌다가 Q 변환 메뉴 사용', type: 'checkbox', checked: b.qmenu, click: set('qmenu') }, { label: 'Windows를 켤 때 자동 실행', type: 'checkbox', checked: b.auto, click: set('auto') }, { label: '창을 닫아도 알림 영역에서 실행', type: 'checkbox', checked: b.bg, click: set('bg') }, { type: 'separator' }, { label: '종료', click: () => { if (!win || win.isDestroyed()) return app.exit(0); showWin(); win.webContents.send('closing'); } }]);
 }
 // 업데이트로 아이콘이 바뀌면 바로가기·PDF 연결 아이콘도 새 그림으로 바꾼다
 async function refreshIcon() {
