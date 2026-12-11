@@ -1,9 +1,9 @@
 {
  "name": "naman-pdf",
- "version": "1.5.4",
- "sha256": "a4d2a01882a475c11d42d934f316b1edebc1bdf20ee5e3a8dd59d67134e76ce3",
- "size": 28761445,
- "url": "https://raw.githubusercontent.com/ds3crf/naman-pdf/updates/naman-pdf-1.5.4.npupdate",
- "sig": "vKcD2UWSC5qNdH1saWR5tNk/ee0sEiHheFt6HxfKxNBQCxAMPDD7bLCbWHnC8BA4ewC0TeVZyXzhPqcus83JDQ==",
- "notes": "두 쪽 보기에서 가운데 여백 줄임"
+ "version": "1.5.5",
+ "sha256": "6e7ab0ef53c7ae83bc7e5578a86cffba6f7917824f40343ee9a63f49285a88c9",
+ "size": 28765515,
+ "url": "https://raw.githubusercontent.com/ds3crf/naman-pdf/updates/naman-pdf-1.5.5.npupdate",
+ "sig": "kUEMgMQkxeuuJNxW+BupNxkSp6fwaTrzL0jvUL0C6ndS8eo5fvXMf4LhR2Nq2XYJTjbllXPGMUMG5MvPxxJvAQ==",
+ "notes": "나만의 PDF 프린터 추가 (오토캐드 등에서 인쇄 목록에 표시)"
 }
