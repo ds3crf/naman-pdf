@@ -39,6 +39,50 @@ function ps(script, env, ms = 180000) {
     execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-EncodedCommand', Buffer.from(s, 'utf16le').toString('base64')], { env: { ...process.env, ...env }, timeout: ms, windowsHide: true }, (e, out, err) => e ? no(new Error(e.killed ? `변환이 ${Math.round(ms / 60000 * 10) / 10}분 안에 끝나지 않아 멈췄습니다.` : (/NPERR:(.*)/.exec(err) || [])[1] || '변환 프로그램을 실행하지 못했습니다.')) : ok());
   });
 }
+
+// ── 가상 프린터 "나만의 PDF": 윈도우 기본 'Microsoft Print To PDF' 드라이버를 고정 파일 포트로 연결하고, 그 파일이 생기면 가져와 연다 ──
+const VP = { name: '나만의 PDF', dir: 'C:\\ProgramData\\NamanPDF\\print' }; VP.file = VP.dir + '\\out.pdf';
+function psOut(script, ms = 30000) {
+  return new Promise(ok => { if (!WIN) return ok(''); const s = `$ProgressPreference='SilentlyContinue';[Console]::OutputEncoding=[Text.Encoding]::UTF8\n${script}`; execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(s, 'utf16le').toString('base64')], { timeout: ms, windowsHide: true }, (e, out) => ok(String(out || '').trim())); });
+}
+async function vpElevated(inner) {
+  const body = `$ErrorActionPreference='Stop';$d='${VP.dir}';try{New-Item -ItemType Directory -Force -Path $d|Out-Null;Remove-Item "$d\\err.txt" -EA SilentlyContinue\n${inner}\nexit 0}catch{try{$_.ToString()|Out-File "$d\\err.txt" -Encoding utf8}catch{};exit 1}`;
+  try { await ps(`$c=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($env:NP_S));$p=Start-Process powershell.exe -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-EncodedCommand',$c);if($p.ExitCode -ne 0){throw 'FAIL'}`, { NP_S: body }, 300000); }
+  catch (e) { if (e.message === 'FAIL') { let m = ''; try { m = fs.readFileSync(VP.dir + '\\err.txt', 'utf8').replace(/^\uFEFF/, '').trim(); } catch {} throw new Error('윈도우가 프린터 설정을 거부했습니다.' + (m ? '\n' + m : '')); } throw new Error(/cancel|취소/i.test(e.message) ? '관리자 권한 확인 창에서 "예"를 누르지 않아 취소했습니다.' : e.message); }
+}
+const vpQ = s => s.replace(/'/g, "''");
+const vp = {
+  status: async () => WIN && (await psOut(`if(Get-Printer -Name '${vpQ(VP.name)}' -EA SilentlyContinue){'yes'}else{'no'}`)) === 'yes',
+  install: () => vpElevated(`& icacls.exe $d /grant '*S-1-5-32-545:(OI)(CI)M' /T /Q|Out-Null
+$f=Join-Path $d 'out.pdf';$n='${vpQ(VP.name)}';$v='Microsoft Print To PDF'
+if(-not(Get-PrinterDriver -Name $v -EA SilentlyContinue)){Enable-WindowsOptionalFeature -Online -FeatureName Printing-PrintToPDFServices-Features -All -NoRestart|Out-Null}
+if(Get-Printer -Name $n -EA SilentlyContinue){Remove-Printer -Name $n}
+if(-not(Get-PrinterPort -Name $f -EA SilentlyContinue)){Add-PrinterPort -Name $f}
+Add-Printer -Name $n -DriverName $v -PortName $f`),
+  remove: () => vpElevated(`$n='${vpQ(VP.name)}';$f=Join-Path $d 'out.pdf'
+if(Get-Printer -Name $n -EA SilentlyContinue){Remove-Printer -Name $n}
+Start-Sleep -Milliseconds 500;if(Get-PrinterPort -Name $f -EA SilentlyContinue){Remove-PrinterPort -Name $f}`),
+};
+let vpLast = null, vpBusy = false, vpTitle = null;
+const vpOutDir = () => path.join(app.getPath('documents'), '나만의 PDF 출력');
+const stamp = () => { const d = new Date(), z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`; };
+function vpTitleOf(t) { t = String(t || '').split(/\r?\n/)[0].replace(/^Microsoft Word - |^AutoCAD - /i, '').replace(/\.(dwg|dxf|xlsx?|docx?|hwpx?|pptx?)(?=\b|\s|$)/ig, '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80); return t; }
+async function vpTick() {
+  if (vpBusy) return; vpBusy = true;
+  try {
+    const st = await fs.promises.stat(VP.file).catch(() => null);
+    if (!st || !st.size) { vpLast = null; return; }
+    if (!vpLast) { vpLast = { size: st.size, m: st.mtimeMs }; if (vpTitle === null) { vpTitle = ''; psOut(`(Get-PrintJob -PrinterName '${vpQ(VP.name)}' -EA SilentlyContinue|Select-Object -First 1).DocumentName`, 8000).then(t => { if (vpTitle === '') vpTitle = t; }); } return; }
+    if (st.size !== vpLast.size || st.mtimeMs !== vpLast.m) { vpLast = { size: st.size, m: st.mtimeMs }; return; }
+    const fd = await fs.promises.open(VP.file, 'r'); const b = Buffer.alloc(Math.min(1024, st.size)); await fd.read(b, 0, b.length, st.size - b.length); await fd.close();
+    if (!b.toString('latin1').includes('%%EOF')) return;
+    fs.mkdirSync(vpOutDir(), { recursive: true });
+    const dest = unique(path.join(vpOutDir(), `${vpTitleOf(vpTitle) || '출력'}_${stamp()}.pdf`));
+    try { await fs.promises.rename(VP.file, dest); } catch (e) { if (e.code !== 'EXDEV') return; await fs.promises.copyFile(VP.file, dest); await fs.promises.unlink(VP.file); }
+    vpLast = null; vpTitle = null; log('가상 프린터 출력 → ' + dest);
+    queue.push(dest); if (win) { showWin(); send(); }
+  } catch {} finally { vpBusy = false; }
+}
 const COM = {
   word: `$a=New-Object -ComObject Word.Application;try{$a.Visible=$false;$a.DisplayAlerts=0;$a.AutomationSecurity=3;$d=$a.Documents.Open($env:NP_IN,$false,$true);$d.ExportAsFixedFormat($env:NP_OUT,17);$d.Close($false)}finally{$a.Quit()}`,
   excel: `$a=New-Object -ComObject Excel.Application;try{$a.Visible=$false;$a.DisplayAlerts=$false;$a.AutomationSecurity=3;$d=$a.Workbooks.Open($env:NP_IN,0,$true);$d.ExportAsFixedFormat(0,$env:NP_OUT);$d.Close($false)}finally{$a.Quit()}`,
@@ -52,6 +96,7 @@ const api = {
   boot: () => ({ cfg, fonts: Object.entries(FONTS).map(([k, v]) => [k, v[0]]), win: WIN, hidden: HIDDEN, version: VERSION, autoUpdate: cfg.autoUpdate !== false, installed: isInstalled(), canInstall: WIN && !isInstalled() && !process.env.NP_DATA }),
   ready: () => { ready = true; send(); if (CORE.trial) try { fs.unlinkSync(CORE.trial); } catch {} },
   set: (k, v) => { cfg[k] = v; saveCfg(); },
+  vpStatus: () => vp.status(), vpInstall: async () => { await vp.install(); fs.mkdirSync(vpOutDir(), { recursive: true }); return vp.status(); }, vpRemove: async () => { await vp.remove(); return vp.status(); }, vpOpenDir: () => { fs.mkdirSync(vpOutDir(), { recursive: true }); shell.openPath(vpOutDir()); },
   pick: async o => { const r = await dialog.showOpenDialog(win, { defaultPath: cfg.lastDir, properties: ['openFile', ...(o.multi ? ['multiSelections'] : [])], filters: o.filters }); if (!r.canceled && r.filePaths[0]) { cfg.lastDir = path.dirname(r.filePaths[0]); saveCfg(); } return r.canceled ? [] : r.filePaths; },
   pickDir: async () => { const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], title: '저장할 폴더 선택' }); return r.canceled ? null : r.filePaths[0]; },
   pickSave: async o => { const r = await dialog.showSaveDialog(win, { defaultPath: path.isAbsolute(o.name) || !cfg.lastDir ? o.name : path.join(cfg.lastDir, o.name), filters: o.filters }); if (!r.canceled && r.filePath) { cfg.lastDir = path.dirname(r.filePath); saveCfg(); } return r.canceled ? null : r.filePath; },
@@ -171,6 +216,7 @@ async function refreshIcon() {
 }
 function startBg() {
   if (WIN) refreshIcon();
+  if (WIN) setInterval(vpTick, 1200);
   if (WIN) try { tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'icon.png')).resize({ width: 16, height: 16 })); tray.setToolTip('나만의 PDF'); tray.on('click', showWin); } catch { tray = null; }
   if (cfg.qmenu == null && WIN) { cfg.qmenu = cfg.auto = cfg.bg = true; saveCfg(); }
   applyBg();
@@ -250,6 +296,7 @@ async function uninstall() {
   const r = dialog.showMessageBoxSync({ type: 'question', buttons: ['취소', '제거'], defaultId: 1, cancelId: 0, title: '나만의 PDF 제거', message: '나만의 PDF를 이 PC에서 지울까요?', detail: '만든 PDF 파일은 지워지지 않습니다.' });
   if (r !== 1) return app.exit(0);
   try { app.setLoginItemSettings({ openAtLogin: false, path: process.execPath, args: ['--hidden'] }); } catch {}
+  try { if (await vp.status()) await vp.remove(); } catch {}
   for (const l of LNK()) try { fs.unlinkSync(l); } catch {}
   const C = 'HKCU\\Software\\Classes';
   for (const k of [`${C}\\NamanPDF.Document`, `${C}\\NamanPDF.Update`, `${C}\\.npupdate`, 'HKCU\\Software\\NamanPDF', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\NamanPDF']) await regDel(k);

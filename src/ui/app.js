@@ -310,6 +310,20 @@ async function runJob({ action, paths }) {
   const title = !bad.length ? `${NAME[action]}(으)로 바꿨습니다` : ok.length ? '일부 파일을 바꾸지 못했습니다' : '바꾸지 못했습니다';
   H('notify', title, [ok.length ? `${ok.join(', ')}${last ? ' — 원본 옆에 저장' : ''}` : '', ...bad].filter(Boolean).join('\n').slice(0, 240), last); if (document.visibilityState === 'visible') toast(title + (bad.length ? '\n' + bad.join('\n') : ''), last);
 }
+ICON.vprint = ICON.print;
+async function vprintDlg() {
+  if (!cfg.win) return alertBox('윈도우 전용 기능', '나만의 PDF 프린터는 윈도우에서만 됩니다.');
+  busy('프린터 확인 중…'); let on; try { on = await H('vpStatus'); } finally { busy(''); }
+  const note = on
+    ? '설치되어 있습니다.\n\n오토캐드·엑셀·한글 등에서 인쇄할 때 프린터를 "나만의 PDF"로 고르면, PDF가 "문서\\나만의 PDF 출력" 폴더에 저장되고 여기서 바로 열립니다.\n(나만의 PDF가 켜져 있거나 작업 표시줄 트레이에 있어야 바로 열립니다. 꺼져 있었으면 다음에 켤 때 가져옵니다.)'
+    : '오토캐드·엑셀·한글 등 어느 프로그램에서든 인쇄 목록에 "나만의 PDF"가 나오게 합니다.\n\n설치를 누르면 윈도우가 "이 앱이 디바이스를 변경하도록 허용하시겠어요?"라고 묻습니다. "예"를 눌러 주세요. (처음 한 번만)';
+  const v = await form('나만의 PDF 프린터', [], on ? '출력 폴더 열기' : '설치', note); 
+  if (!v) return;
+  if (on) return H('vpOpenDir');
+  busy('프린터 설치 중… 권한 확인 창이 뜨면 "예"를 눌러 주세요'); try { on = await H('vpInstall'); } finally { busy(''); }
+  await alertBox(on ? '설치했습니다' : '설치를 확인하지 못했습니다', on ? '이제 오토캐드의 플롯(인쇄) 창에서 프린터/플로터 이름을 "나만의 PDF"로 고르세요.\n오토캐드가 켜져 있었다면 한 번 껐다 켜야 목록에 나옵니다.' : '잠시 뒤 다시 시도해 주세요.');
+}
+
 async function bgSettings() { const b = await H('bgGet'); if (!b.win) return alertBox('윈도우 전용 기능', '끌다가 Q 변환 메뉴는 윈도우에서만 됩니다.'); const v = await form('끌다가 Q 변환 메뉴', [{ name: 'qmenu', label: '탐색기에서 파일을 끄는 중 Q를 누르면 변환 메뉴 열기', type: 'check', value: b.qmenu }, { name: 'auto', label: 'Windows를 켤 때 자동 실행 (창 없이 알림 영역에서)', type: 'check', value: b.auto }, { name: 'bg', label: '창을 닫아도 알림 영역에서 계속 실행', type: 'check', value: b.bg }], '저장', '탐색기·바탕화면에서 파일을 마우스로 끌다가 Q를 누르면 커서 자리에 동그란 메뉴가 뜹니다. 원하는 칸에 놓으면 원본 옆에 바뀐 파일이 생깁니다. 가운데에 놓으면 취소입니다.\n\n변환 메뉴는 나만의 PDF가 실행 중일 때만 뜹니다.'); if (v) { await H('bgSet', v); toast('저장했습니다.'); } }
 // ── 여러 파일 한꺼번에 처리 ──
 async function batch() {
@@ -484,7 +498,7 @@ const IC = {}; for (const [c, ks] of Object.entries({ blue: 'open save saveas pr
 const icon = k => `<span class="ic" style="--c:${IC[k] || HUE.violet}">${ICON[k] || ''}</span>`;
 const more = (t, items) => ['more', t, items];
 const M = {
-  홈: [['open', '열기', openDlg, 'any'], ['save', '저장', () => save()], ['saveas', '다른 이름', () => save(true)], ['print', '인쇄', printDoc], 0, ['undo', '되돌리기', undo], ['redo', '다시 하기', redo], 0, toolB('select', '선택'), toolB('hand', '이동'), ['find', '찾기', openFind], 0, ['fitw', '너비 맞춤', () => fit('w')], ['fitp', '쪽 맞춤', () => fit('p')], ['two', '두 쪽', () => { two = !two; fit('w'); drawRibbon(); }, 'mini'], ['side', '왼쪽 창', () => { document.body.classList.toggle('noside'); fit('w'); }, 'mini'], ['night', '어둡게', () => document.body.classList.toggle('night'), 'mini'], ['full', '전체 화면', () => H('full'), 'mini'], 0, ['batch', '여러 파일 처리', () => batch(), 'any'], more('설정', [['qmenu', 'Q 변환 메뉴', bgSettings], ['def', 'PDF 기본 프로그램 설정', async () => { await alertBox('PDF 기본 프로그램 설정', '확인을 누르면 윈도우 설정이 열립니다. 검색창에 .pdf를 입력하고 "나만의 PDF"를 고르세요.'); H('defaults'); }]]), ['help', '도움말', help, 'any']],
+  홈: [['open', '열기', openDlg, 'any'], ['save', '저장', () => save()], ['saveas', '다른 이름', () => save(true)], ['print', '인쇄', printDoc], 0, ['undo', '되돌리기', undo], ['redo', '다시 하기', redo], 0, toolB('select', '선택'), toolB('hand', '이동'), ['find', '찾기', openFind], 0, ['fitw', '너비 맞춤', () => fit('w')], ['fitp', '쪽 맞춤', () => fit('p')], ['two', '두 쪽', () => { two = !two; fit('w'); drawRibbon(); }, 'mini'], ['side', '왼쪽 창', () => { document.body.classList.toggle('noside'); fit('w'); }, 'mini'], ['night', '어둡게', () => document.body.classList.toggle('night'), 'mini'], ['full', '전체 화면', () => H('full'), 'mini'], 0, ['batch', '여러 파일 처리', () => batch(), 'any'], more('설정', [['qmenu', 'Q 변환 메뉴', bgSettings], ['vprint', '나만의 PDF 프린터 (오토캐드 등)', vprintDlg], ['def', 'PDF 기본 프로그램 설정', async () => { await alertBox('PDF 기본 프로그램 설정', '확인을 누르면 윈도우 설정이 열립니다. 검색창에 .pdf를 입력하고 "나만의 PDF"를 고르세요.'); H('defaults'); }]]), ['help', '도움말', help, 'any']],
   편집: [toolB('edit', '글자 수정'), toolB('text', '글 넣기'), ['image', '그림 넣기', async () => { const u = await importImg(false).catch(e => toast(e.message)); if (u) place(u, 220); }], ['mark', '책갈피', async () => { const v = await form('책갈피 추가', [{ name: 't', label: '이름', value: `${T.cur + 1}쪽` }], '추가', '', v => v.t.trim() ? '' : '이름을 넣어 주세요.'); if (v) { await act('bookmark', { title: v.t, page: T.cur }); document.body.classList.remove('noside'); showSide('marks'); } }], 0, ['number', '쪽 번호', () => header(true)], ['header', '머리글·바닥글', () => header(false)], ['water', '워터마크', water], 0, more('더 보기', [['link', '링크 넣기', () => setTool('link')]])],
   주석: [toolB('highlight', '형광펜'), toolB('underline', '밑줄'), toolB('strike', '취소선'), toolB('note', '메모'), 0, toolB('ink', '펜'), toolB('line', '선'), toolB('arrow', '화살표'), toolB('rect', '사각형'), toolB('ellipse', '원'), 'style', 0, ['stamp', '도장', stamps], ['sign', '서명', signs], ['flatten', '주석 굳히기', async () => await choice('주석 굳히기', '주석·도장·서명·양식을 본문에 합쳐 다른 사람이 옮기거나 지우기 어렵게 합니다.', [['', '취소'], ['y', '굳히기']]) === 'y' && act('flatten')]],
   페이지: [['organize', '페이지 정리', () => toggleOrg()], 0, ['rotl', '왼쪽 회전', () => act('rotate', { pages: targets(), by: -90 }, 'assemble')], ['rotr', '오른쪽 회전', () => act('rotate', { pages: targets(), by: 90 }, 'assemble')], ['del', '삭제', delPages], ['blank', '빈 쪽 추가', () => act('blank', { at: T.cur + 1, size: T.info.pages[T.cur] }, 'assemble')], ['insert', '파일 끼워넣기', insertPdf], ['extract', '추출', () => exportPages()], ['copy', '복사', () => copyPages()], ['paste', '붙여넣기', () => pastePages()], toolB('crop', '자르기'), 0, ['merge', '합치기', () => merge(T?.path ? [T.path] : []), 'any'], ['split', '나누기', split], 0, more('더 보기', [['resize', '페이지 크기', () => pageSize()], ['box', '페이지 박스(여백)', () => pageBox()], ['tag', '페이지 레이블', () => pageLabel()]])],
@@ -494,7 +508,7 @@ const M = {
 };
 function moreMenu(b, items) {
   const c = $('#ctx'), r = b.getBoundingClientRect(); hidePop();
-  c.replaceChildren(...items.map(([k, t, f]) => { const x = el('button', { onclick: () => { hideCtx(); if (!T && k !== 'qmenu' && k !== 'def') return; Promise.resolve(f()).catch(e => alertBox('처리하지 못했습니다', e.message)); } }); x.innerHTML = icon(k); x.append(el('span', { textContent: t })); return x; }));
+  c.replaceChildren(...items.map(([k, t, f]) => { const x = el('button', { onclick: () => { hideCtx(); if (!T && !['qmenu', 'def', 'vprint'].includes(k)) return; Promise.resolve(f()).catch(e => alertBox('처리하지 못했습니다', e.message)); } }); x.innerHTML = icon(k); x.append(el('span', { textContent: t })); return x; }));
   c.hidden = false; c.style.left = Math.min(r.left, innerWidth - c.offsetWidth - 8) + 'px'; c.style.top = r.bottom + 4 + 'px';
 }
 function drawRibbon() {
