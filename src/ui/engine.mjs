@@ -21,6 +21,17 @@ export function createEngine(m, loadFont) {
     d.subsetFonts();
     const r = doc.graftObject(d.findPage(0).get('Resources', 'Font', 'F')); d.destroy(); return r;
   }
+  // 글꼴 상자 그대로 쓰면 윗줄·아랫줄까지 칠해지는 글꼴이 있어, 실제 글자 크기(기준선 위 0.88, 아래 0.2)로 위아래를 줄인다
+  function tight(st, quads) {
+    const ch = []; st.walk({ onChar(c, o, f, size, q) { if (c.trim()) ch.push({ x: (q[0] + q[2] + q[4] + q[6]) / 4, y0: Math.min(q[1], q[3]), y1: Math.max(q[5], q[7]), t: o[1] - size * .88, b: o[1] + size * .2 }); } });
+    return quads.map(q => {
+      if (Math.abs(q[1] - q[3]) > .5 || Math.abs(q[0] - q[4]) > .5) return q;
+      const x0 = Math.min(q[0], q[4]), x1 = Math.max(q[2], q[6]), y0 = Math.min(q[1], q[3]), y1 = Math.max(q[5], q[7]);
+      let t = 1e9, b = -1e9; for (const c of ch) if (c.x >= x0 && c.x <= x1 && c.y0 >= y0 - .5 && c.y1 <= y1 + .5 && (c.y1 - c.y0) > (y1 - y0) * .6) { t = Math.min(t, c.t); b = Math.max(b, c.b); }
+      if (t > b) return q; t = Math.max(t, y0); b = Math.min(b, y1); if (b - t < 2) return q;
+      return [q[0], t, q[2], t, q[4], b, q[6], b];
+    });
+  }
   function clean(s) { s.lists.clear(); }
   function op(s, name, fn) {
     s.doc.beginOperation(name);
@@ -229,7 +240,7 @@ export function createEngine(m, loadFont) {
     select({ id, page, a, b, mode }) {
       const st = D(id).doc.loadPage(page).toStructuredText('');
       if (mode) { const q = st.snap(a, b, mode); a = [q[0] + .1, (q[1] + q[5]) / 2]; b = [q[6] - .1, (q[3] + q[7]) / 2]; }
-      return { quads: st.highlight(a, b, 2000).map(q => [...q]), text: st.copy(a, b), a, b };
+      return { quads: tight(st, st.highlight(a, b, 2000).map(q => [...q])), text: st.copy(a, b), a, b };
     },
     search({ id, needle, page }) { return D(id).doc.loadPage(page).search(needle, 'ignore-case').map(h => h.map(q => [...q])); },
     layout({ id, page }) { const p = D(id).doc.loadPage(page); return { size: bounds(p), items: layout(p) }; },
