@@ -329,6 +329,8 @@ export function createEngine(m, loadFont) {
     },
     // 인쇄용: 쪽을 벡터 SVG로 (글자는 선으로 바꿔 글꼴 문제 없이)
     svg({ id, page }) { const p = D(id).doc.loadPage(page), buf = new m.Buffer(), w = new m.DocumentWriter(buf, 'svg', 'text=path'), dev = w.beginPage(p.getBounds()); p.run(dev, Matrix.identity); w.endPage(); w.close(); const r = buf.asUint8Array().slice(); buf.destroy?.(); return r; },
+    // 형광펜처럼 '곱하기' 혼합을 쓰는 페이지인지 (SVG로는 글자를 덮어 버리므로 이런 페이지는 이미지로 인쇄)
+    blends({ id, page }) { const p = D(id).doc.loadPage(page); const hit = p.getAnnotations().some(a => { if (a.getType() === 'Highlight') return true; try { return /\/BM\s*\/(?!Normal)/.test(a.getObject().get('AP').get('N').readStream().asString() + '') ; } catch { return false; } }); return hit || /\/BM\s*\/(?!Normal|Compatible)/.test(String(p.getObject().get('Resources'))); },
     redact({ id, page, rects }) {
       op(D(id), '영구 가림', d => {
         const p = d.loadPage(page);
