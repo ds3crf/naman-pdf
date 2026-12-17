@@ -1,9 +1,9 @@
 {
  "name": "naman-pdf",
- "version": "1.5.6",
- "sha256": "3e712a8ff076cc2a3a2cebe38177d68321ac2bae55596f3f64a9c8b09193dd59",
- "size": 28765816,
- "url": "https://raw.githubusercontent.com/ds3crf/naman-pdf/updates/naman-pdf-1.5.6.npupdate",
- "sig": "18j1meODIN3AC+ibKIW5la7mS3MLt76BDupP5h/N40EPQp/k9NFMwJrWZToaw/n8DRSoxWvlo1vE7gwcFCDUBQ==",
- "notes": "업데이트 뒤 창이 안 뜨던 문제 수정"
+ "version": "1.5.7",
+ "sha256": "6a6acf53642586f8962ed7ec0e902e2e8e898100487c3896d2e15ad9bd0add2a",
+ "size": 28766074,
+ "url": "https://raw.githubusercontent.com/ds3crf/naman-pdf/updates/naman-pdf-1.5.7.npupdate",
+ "sig": "WHpUBUdXtgJZ54rKM8uK+516utzpr4tk7CKXJypTvkn9AIJukFlD79X7wjX6++GEXaV/iDuttl8cFy9aHadFAQ==",
+ "notes": "형광펜 인쇄 시 글자가 가려지던 문제 수정, 편집·주석·페이지 탭에 되돌리기 추가"
 }
